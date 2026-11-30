@@ -21,24 +21,9 @@ fvm use
 fvm flutter pub get
 ```
 
-This project contains 3 flavors:
-
-- development
-- staging
-- production
-
-To run the desired flavor either use the launch configuration in VSCode/Android Studio or use the following commands:
-
-```sh
-# Development
-$ flutter run --flavor development --target lib/main_development.dart
-
-# Staging
-$ flutter run --flavor staging --target lib/main_staging.dart
-
-# Production
-$ flutter run --flavor production --target lib/main_production.dart
-```
+The project has five flavors: `development`, `staging`, `production`,
+`cliente1` and `cliente2`. See the [build and run guide](docs/compilacion/SCRIPTS_GUIDE.md)
+for APK, AAB, iOS, signing, icon and run commands.
 
 _\*Gw Sms works on iOS, Android, Web, and Windows._
 
