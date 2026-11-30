@@ -118,17 +118,17 @@ class _RequisitionListConnector extends StatelessWidget {
     }
 
     if (!context.mounted) return;
-    final confirmed = await showAppModalBottomSheet<bool>(
+    await showAppModalBottomSheet<void>(
       context: context,
       maxWidth: AppSize.formMaxWidth,
+      isDismissible: false,
+      enableDrag: false,
       builder: (sheetContext) => _ConfirmLogoutSheet(
         hasPendingEvidence: hasPendingEvidence,
-        onCancel: () => Navigator.of(sheetContext).pop(false),
-        onConfirm: () => Navigator.of(sheetContext).pop(true),
+        onCancel: () => Navigator.of(sheetContext).pop(),
+        onConfirm: authSessionController.logout,
       ),
     );
-    if (confirmed != true) return;
-    await authSessionController.logout();
   }
 
   String _identityLabel(UserEntity? user) {
@@ -142,7 +142,7 @@ class _RequisitionListConnector extends StatelessWidget {
   }
 }
 
-class _ConfirmLogoutSheet extends StatelessWidget {
+class _ConfirmLogoutSheet extends StatefulWidget {
   const _ConfirmLogoutSheet({
     required this.hasPendingEvidence,
     required this.onCancel,
@@ -151,7 +151,33 @@ class _ConfirmLogoutSheet extends StatelessWidget {
 
   final bool hasPendingEvidence;
   final VoidCallback onCancel;
-  final VoidCallback onConfirm;
+  final Future<void> Function() onConfirm;
+
+  @override
+  State<_ConfirmLogoutSheet> createState() => _ConfirmLogoutSheetState();
+}
+
+class _ConfirmLogoutSheetState extends State<_ConfirmLogoutSheet> {
+  bool _isClosing = false;
+  String? _error;
+
+  Future<void> _confirm() async {
+    if (_isClosing) return;
+    setState(() {
+      _isClosing = true;
+      _error = null;
+    });
+    try {
+      await widget.onConfirm();
+      if (mounted) Navigator.of(context).pop();
+    } on Object {
+      if (!mounted) return;
+      setState(() {
+        _isClosing = false;
+        _error = 'No se pudo cerrar la sesión. Intenta nuevamente.';
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -173,37 +199,58 @@ class _ConfirmLogoutSheet extends StatelessWidget {
               Text('Cerrar sesión', style: theme.textTheme.titleLarge),
               const SizedBox(height: AppSpace.s),
               Text(
-                hasPendingEvidence
+                widget.hasPendingEvidence
                     ? '¿Deseas cerrar sesión? Hay evidencias pendientes de sincronización. Permanecerán cifradas en este dispositivo y tendrás que volver a iniciar sesión con esta cuenta para sincronizarlas.'
                     : '¿Deseas cerrar la sesión actual en este dispositivo?',
               ),
+              if (_error != null) ...[
+                const SizedBox(height: AppSpace.s),
+                Text(
+                  _error!,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: scheme.error,
+                  ),
+                ),
+              ],
               const SizedBox(height: AppSpace.l),
               Row(
                 children: [
                   Expanded(
                     child: OutlinedButton(
-                      onPressed: onCancel,
+                      onPressed: _isClosing ? null : widget.onCancel,
                       child: const Text('Cancelar'),
                     ),
                   ),
                   const SizedBox(width: AppSpace.s),
                   Expanded(
                     child: FilledButton.icon(
-                      onPressed: onConfirm,
+                      onPressed: _isClosing ? null : _confirm,
                       style: FilledButton.styleFrom(
                         backgroundColor: scheme.error,
                         foregroundColor: scheme.onError,
-                      ),
-                      icon: SvgPicture.asset(
-                        'assets/images/icons/logout.svg',
-                        width: AppSize.iconS,
-                        height: AppSize.iconS,
-                        colorFilter: ColorFilter.mode(
-                          scheme.onError,
-                          BlendMode.srcIn,
+                        disabledBackgroundColor: scheme.error.withValues(
+                          alpha: .72,
                         ),
+                        disabledForegroundColor: scheme.onError,
                       ),
-                      label: const Text('Cerrar sesión'),
+                      icon: _isClosing
+                          ? SizedBox.square(
+                              dimension: AppSize.iconS,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: scheme.onError,
+                              ),
+                            )
+                          : SvgPicture.asset(
+                              'assets/images/icons/logout.svg',
+                              width: AppSize.iconS,
+                              height: AppSize.iconS,
+                              colorFilter: ColorFilter.mode(
+                                scheme.onError,
+                                BlendMode.srcIn,
+                              ),
+                            ),
+                      label: Text(_isClosing ? 'Cerrando…' : 'Cerrar sesión'),
                     ),
                   ),
                 ],
