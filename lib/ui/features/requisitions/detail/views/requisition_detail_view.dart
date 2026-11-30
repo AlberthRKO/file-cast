@@ -21,7 +21,6 @@ import 'package:file_cast/ui/core/feedback/app_feedback.dart';
 import 'package:file_cast/ui/core/navigation/app_route.dart';
 import 'package:file_cast/ui/core/theme/layout_tokens.dart';
 import 'package:file_cast/ui/core/widgets/app_action_button.dart';
-import 'package:file_cast/ui/core/widgets/app_form_input_icon.dart';
 import 'package:file_cast/ui/core/widgets/app_modal_bottom_sheet.dart';
 import 'package:file_cast/ui/core/widgets/evidence_preview_dialog.dart';
 import 'package:file_cast/ui/core/widgets/evidence_rename_sheet.dart';
@@ -31,8 +30,8 @@ import 'package:file_cast/ui/core/widgets/evidence_video_thumbnail.dart';
 import 'package:file_cast/ui/features/auth/session/auth_session_controller.dart';
 import 'package:file_cast/ui/features/requisitions/detail/view_models/requisition_detail_view_model.dart';
 import 'package:file_cast/ui/features/requisitions/detail/widgets/case_detail_sheet.dart';
-import 'package:file_cast/ui/features/requisitions/detail/widgets/import_evidence_preview_dialog.dart';
 import 'package:file_cast/ui/features/requisitions/detail/widgets/evidence_information_sheet.dart';
+import 'package:file_cast/ui/features/requisitions/detail/widgets/import_evidence_preview_dialog.dart';
 import 'package:file_cast/ui/features/requisitions/detail/widgets/participant_role_dropdown.dart';
 import 'package:file_cast/ui/features/requisitions/detail/widgets/participants_sheet.dart';
 import 'package:file_cast/ui/features/requisitions/list/widgets/requisition_location_viewer.dart';
@@ -919,7 +918,7 @@ class _RequisitionDetailActionsMenu extends StatelessWidget {
         final menuWidth =
             constraints.maxWidth.isFinite && constraints.maxWidth < 232
             ? 220.0
-            : 240.0;
+            : 280.0;
 
         return DropdownButtonHideUnderline(
           child: DropdownButton2<_RequisitionDetailAction>(
@@ -1190,9 +1189,10 @@ class _RequisitionSummaryCard extends StatelessWidget {
                   Text(
                     hasCase
                         ? requisition.cud!
-                        : primaryPerson?.name ??
-                              requisition.subjectName ??
-                              'Persona no registrada',
+                        : (primaryPerson?.name ??
+                                  requisition.subjectName ??
+                                  'Persona no registrada')
+                              .toUpperCase(),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.titleMedium?.copyWith(
@@ -2209,9 +2209,12 @@ class _ParticipantSheetState extends State<_ParticipantSheet> {
         final theme = Theme.of(context);
         final candidate = viewModel.participantCandidate;
         final canSearch =
+            candidate == null &&
             viewModel.canManageParticipants &&
             viewModel.participantQuery.trim().length >= 3 &&
-            viewModel.participantSearchPhase != ParticipantSearchPhase.loading;
+            viewModel.participantSearchPhase !=
+                ParticipantSearchPhase.loading &&
+            !viewModel.isAddingParticipant;
         final alreadyAdded =
             candidate != null && viewModel.isParticipantAlreadyAdded(candidate);
         return Material(
@@ -2255,6 +2258,7 @@ class _ParticipantSheetState extends State<_ParticipantSheet> {
                               ),
                               borderRadius: BorderRadius.circular(AppRadius.m),
                             ),
+                            alignment: Alignment.center,
                             child: SvgPicture.asset(
                               'assets/images/icons/cardEmployee.svg',
                               width: AppSize.iconL,
@@ -2321,76 +2325,28 @@ class _ParticipantSheetState extends State<_ParticipantSheet> {
                               ],
                             ),
                             const SizedBox(height: AppSpace.s),
-                            LayoutBuilder(
-                              builder: (context, constraints) {
-                                final compact = constraints.maxWidth < 420;
-                                final field = Expanded(
-                                  child: TextField(
-                                    controller: _controller,
-                                    focusNode: _focusNode,
-                                    keyboardType: TextInputType.text,
-                                    textInputAction: TextInputAction.search,
-                                    enabled: !viewModel.isAddingParticipant,
-                                    onChanged: viewModel.updateParticipantQuery,
-                                    onSubmitted: (_) {
-                                      if (canSearch) {
-                                        unawaited(
-                                          viewModel.searchParticipantUser(),
-                                        );
-                                      }
-                                    },
-                                    style: theme.textTheme.bodyLarge,
-                                    decoration: InputDecoration(
-                                      labelText: 'Buscar por CI',
-                                      labelStyle: theme.textTheme.bodyLarge
-                                          ?.copyWith(
-                                            color: theme.colorScheme.primary
-                                                .withValues(alpha: .5),
-                                            height: 1,
-                                          ),
-                                      prefixIcon: const AppFormInputIcon(
-                                        asset:
-                                            'assets/images/icons/cardEmployee.svg',
-                                      ),
-                                      errorText:
-                                          viewModel.participantSearchPhase ==
-                                              ParticipantSearchPhase.error
-                                          ? viewModel.participantError
-                                          : null,
-                                    ),
-                                  ),
-                                );
-                                final button = compact
-                                    ? IconButton.filledTonal(
-                                        tooltip: 'Buscar usuario',
-                                        onPressed: canSearch
-                                            ? () => unawaited(
-                                                viewModel
-                                                    .searchParticipantUser(),
-                                              )
-                                            : null,
-                                        icon: const Icon(Icons.search_rounded),
-                                      )
-                                    : FilledButton.icon(
-                                        onPressed: canSearch
-                                            ? () => unawaited(
-                                                viewModel
-                                                    .searchParticipantUser(),
-                                              )
-                                            : null,
-                                        icon: const Icon(Icons.search_rounded),
-                                        label: const Text('Buscar'),
-                                      );
-                                return Row(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    field,
-                                    const SizedBox(width: AppSpace.s),
-                                    button,
-                                  ],
-                                );
-                              },
-                            ),
+                            if (candidate == null)
+                              RequisitionSearchInput(
+                                controller: _controller,
+                                focusNode: _focusNode,
+                                labelText: 'Buscar por CI',
+                                prefixIconAsset:
+                                    'assets/images/icons/cardEmployee.svg',
+                                tooltip: 'Buscar usuario',
+                                canSearch: canSearch,
+                                onChanged: viewModel.updateParticipantQuery,
+                                onSearch: () {
+                                  _focusNode.unfocus();
+                                  unawaited(viewModel.searchParticipantUser());
+                                },
+                                errorText:
+                                    viewModel.participantSearchPhase ==
+                                        ParticipantSearchPhase.error
+                                    ? viewModel.participantError
+                                    : null,
+                                keyboardType: TextInputType.text,
+                                enabled: !viewModel.isAddingParticipant,
+                              ),
                             if (viewModel.participantSearchPhase ==
                                 ParticipantSearchPhase.loading)
                               const Padding(
@@ -2405,6 +2361,8 @@ class _ParticipantSheetState extends State<_ParticipantSheet> {
                                     : candidate.username,
                                 ci: candidate.ci,
                                 username: candidate.username,
+                                selectionStyle: true,
+                                uppercaseName: true,
                                 onRemove: () {
                                   _controller.clear();
                                   viewModel.updateParticipantQuery('');
@@ -2475,16 +2433,16 @@ class _ParticipantSheetState extends State<_ParticipantSheet> {
                                   ),
                                 ),
                               ),
-                            const SizedBox(height: AppSpace.s),
-                            Text(
-                              'Ingresa el CI y presiona Buscar. Puedes reemplazar el usuario con la X antes de agregarlo.',
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: theme.textTheme.bodySmall?.color
-                                    ?.withValues(
-                                      alpha: 0.65,
-                                    ),
+                            if (candidate == null) ...[
+                              const SizedBox(height: AppSpace.s),
+                              Text(
+                                'Ingresa el CI y pulsa el icono de búsqueda. Puedes cambiar el usuario con la X.',
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: theme.textTheme.bodySmall?.color
+                                      ?.withValues(alpha: 0.65),
+                                ),
                               ),
-                            ),
+                            ],
                           ],
                         ),
                       ),
@@ -2587,8 +2545,9 @@ class _CaseLinkSheetState extends State<_CaseLinkSheet> {
                               ),
                               borderRadius: BorderRadius.circular(AppRadius.m),
                             ),
+                            alignment: Alignment.center,
                             child: SvgPicture.asset(
-                              'assets/images/icons/folder.svg',
+                              'assets/images/icons/contrato.svg',
                               width: AppSize.iconL,
                               height: AppSize.iconL,
                               colorFilter: ColorFilter.mode(
@@ -2631,13 +2590,16 @@ class _CaseLinkSheetState extends State<_CaseLinkSheet> {
                       RequisitionSectionCard(
                         icon: Icons.search_rounded,
                         title: 'Buscar caso por CUD',
-                        child: selectedCase == null
-                            ? RequisitionSearchInput(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (selectedCase == null)
+                              RequisitionSearchInput(
                                 controller: _controller,
                                 focusNode: _focusNode,
                                 labelText: 'Ingresa el CUD exacto',
                                 prefixIconAsset:
-                                    'assets/images/icons/search.svg',
+                                    'assets/images/icons/contrato.svg',
                                 tooltip: 'Buscar caso por CUD',
                                 canSearch:
                                     viewModel.caseLinkQuery.trim().length >=
@@ -2647,53 +2609,57 @@ class _CaseLinkSheetState extends State<_CaseLinkSheet> {
                                 onChanged: viewModel.updateCaseLinkQuery,
                                 onSearch: _search,
                                 errorText: viewModel.caseLinkError,
-                              )
-                            : const SizedBox.shrink(),
+                              ),
+                            if (viewModel.caseLinkSearchPhase ==
+                                CaseLinkSearchPhase.loading)
+                              const Padding(
+                                padding: EdgeInsets.only(top: AppSpace.s),
+                                child: LinearProgressIndicator(),
+                              ),
+                            if (viewModel.caseLinkSearchPhase ==
+                                CaseLinkSearchPhase.empty)
+                              Padding(
+                                padding: const EdgeInsets.only(top: AppSpace.s),
+                                child: Text(
+                                  'No se encontró un caso con ese CUD.',
+                                  style: theme.textTheme.bodySmall,
+                                ),
+                              ),
+                            if (selectedCase != null)
+                              RequisitionCaseCard(
+                                cud: selectedCase.cud,
+                                caseType: selectedCase.type,
+                                division: selectedCase.division,
+                                statusLabel: selectedCase.status,
+                                selectionStyle: true,
+                                flatStyle: true,
+                                stageLabel: selectedCase.stage,
+                                locationLabel: selectedCase.location,
+                                crimes: selectedCase.crimes,
+                                timerTag: selectedCase.timerTag,
+                                timerLabel: selectedCase.timerLabel,
+                                timerEndsAt: selectedCase.timerEndsAt,
+                                timerPaused: selectedCase.timerPaused,
+                                onViewSubjects: () =>
+                                    showAppModalBottomSheet<void>(
+                                      context: context,
+                                      maxWidth: 560,
+                                      builder: (_) =>
+                                          CaseSubjectsSheet.fromEcosystem(
+                                            subjects: selectedCase.caseSubjects,
+                                            fallbackNames:
+                                                selectedCase.subjects,
+                                          ),
+                                    ),
+                                onRemove: () {
+                                  _controller.clear();
+                                  widget.viewModel.updateCaseLinkQuery('');
+                                },
+                              ),
+                          ],
+                        ),
                       ),
-                      if (viewModel.caseLinkSearchPhase ==
-                          CaseLinkSearchPhase.loading)
-                        const Padding(
-                          padding: EdgeInsets.only(top: AppSpace.s),
-                          child: LinearProgressIndicator(),
-                        ),
-                      if (viewModel.caseLinkSearchPhase ==
-                          CaseLinkSearchPhase.empty)
-                        Padding(
-                          padding: const EdgeInsets.only(top: AppSpace.s),
-                          child: Text(
-                            'No se encontró un caso con ese CUD.',
-                            style: theme.textTheme.bodySmall,
-                          ),
-                        ),
                       if (selectedCase != null) ...[
-                        const SizedBox(height: AppSpace.m),
-                        RequisitionCaseCard(
-                          cud: selectedCase.cud,
-                          caseType: selectedCase.type,
-                          division: selectedCase.division,
-                          statusLabel: selectedCase.status,
-                          selectionStyle: true,
-                          flatStyle: true,
-                          stageLabel: selectedCase.stage,
-                          locationLabel: selectedCase.location,
-                          crimes: selectedCase.crimes,
-                          timerTag: selectedCase.timerTag,
-                          timerLabel: selectedCase.timerLabel,
-                          timerEndsAt: selectedCase.timerEndsAt,
-                          timerPaused: selectedCase.timerPaused,
-                          onViewSubjects: () => showAppModalBottomSheet<void>(
-                            context: context,
-                            maxWidth: 560,
-                            builder: (_) => CaseSubjectsSheet.fromEcosystem(
-                              subjects: selectedCase.caseSubjects,
-                              fallbackNames: selectedCase.subjects,
-                            ),
-                          ),
-                          onRemove: () {
-                            _controller.clear();
-                            widget.viewModel.updateCaseLinkQuery('');
-                          },
-                        ),
                         const SizedBox(height: AppSpace.m),
                         SizedBox(
                           width: double.infinity,

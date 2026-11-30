@@ -1,6 +1,7 @@
 import 'package:file_cast/ui/core/theme/layout_tokens.dart';
 import 'package:file_cast/ui/core/widgets/app_form_input_icon.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 
 /// Campo de búsqueda usado por los formularios de requisas.
 class RequisitionSearchInput extends StatelessWidget {
@@ -15,6 +16,7 @@ class RequisitionSearchInput extends StatelessWidget {
     required this.onSearch,
     this.errorText,
     this.keyboardType,
+    this.enabled = true,
     super.key,
   });
 
@@ -28,6 +30,7 @@ class RequisitionSearchInput extends StatelessWidget {
   final VoidCallback onSearch;
   final String? errorText;
   final TextInputType? keyboardType;
+  final bool enabled;
 
   @override
   Widget build(BuildContext context) {
@@ -38,6 +41,7 @@ class RequisitionSearchInput extends StatelessWidget {
       controller: controller,
       focusNode: focusNode,
       keyboardType: keyboardType,
+      enabled: enabled,
       onChanged: onChanged,
       textInputAction: TextInputAction.search,
       onSubmitted: (_) {
@@ -67,7 +71,9 @@ class RequisitionSearchInput extends StatelessWidget {
               borderRadius: BorderRadius.circular(AppRadius.s),
             ),
           ),
-          icon: const Icon(Icons.search_rounded),
+          icon: SvgPicture.asset(
+            'assets/images/icons/search.svg',
+          ),
         ),
       ),
     );

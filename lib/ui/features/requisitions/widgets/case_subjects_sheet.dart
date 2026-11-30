@@ -8,12 +8,10 @@ class CaseSubjectsSheet extends StatefulWidget {
   CaseSubjectsSheet.fromEcosystem({
     required List<EcosystemSubjectSummary> subjects,
     List<String> fallbackNames = const [],
-    String title = 'Sujetos del caso',
-    String? subtitle,
+    this.title = 'Sujetos del caso',
+    this.subtitle,
     super.key,
-  }) : title = title,
-       subtitle = subtitle,
-       selectionEnabled = false,
+  }) : selectionEnabled = false,
        singleSelection = false,
        confirmLabel = 'Aceptar',
        initialSelectedPersonIds = const {},
@@ -37,22 +35,15 @@ class CaseSubjectsSheet extends StatefulWidget {
   CaseSubjectsSheet.fromRequisition({
     required List<RequisitionSubjectSummary> subjects,
     List<String> fallbackNames = const [],
-    String title = 'Sujetos del caso',
-    String? subtitle,
-    bool selectionEnabled = false,
-    bool singleSelection = false,
-    Set<int> initialSelectedPersonIds = const {},
-    String confirmLabel = 'Guardar',
-    Future<String?> Function(List<int> personIds)? onConfirm,
+    this.title = 'Sujetos del caso',
+    this.subtitle,
+    this.selectionEnabled = false,
+    this.singleSelection = false,
+    this.initialSelectedPersonIds = const {},
+    this.confirmLabel = 'Guardar',
+    this.onConfirm,
     super.key,
-  }) : title = title,
-       subtitle = subtitle,
-       selectionEnabled = selectionEnabled,
-       singleSelection = singleSelection,
-       confirmLabel = confirmLabel,
-       initialSelectedPersonIds = initialSelectedPersonIds,
-       onConfirm = onConfirm,
-       _subjects = subjects.isNotEmpty
+  }) : _subjects = subjects.isNotEmpty
            ? subjects
                  .map(
                    (subject) => _CaseSubjectItem(
@@ -176,7 +167,19 @@ class _CaseSubjectsSheetState extends State<CaseSubjectsSheet> {
                         textInputAction: TextInputAction.search,
                         decoration: InputDecoration(
                           labelText: 'Buscar sujeto',
-                          prefixIcon: const Icon(Icons.person_search_outlined),
+                          prefixIcon: SizedBox.square(
+                            dimension: AppSize.minTouchTarget,
+                            child: Center(
+                              child: SvgPicture.asset(
+                                'assets/images/icons/user_icon.svg',
+                                height: AppSize.iconL,
+                                colorFilter: ColorFilter.mode(
+                                  theme.colorScheme.primary,
+                                  BlendMode.srcIn,
+                                ),
+                              ),
+                            ),
+                          ),
                           suffixIcon: _query.isEmpty
                               ? null
                               : IconButton(
@@ -331,9 +334,15 @@ class _SheetHeader extends StatelessWidget {
             color: theme.colorScheme.primaryContainer,
             borderRadius: BorderRadius.circular(AppRadius.m),
           ),
-          child: Icon(
-            Icons.groups_2_outlined,
-            color: theme.colorScheme.onPrimaryContainer,
+          alignment: Alignment.center,
+          child: SvgPicture.asset(
+            'assets/images/icons/users.svg',
+            width: AppSize.iconL,
+            height: AppSize.iconL,
+            colorFilter: ColorFilter.mode(
+              theme.colorScheme.onPrimaryContainer,
+              BlendMode.srcIn,
+            ),
           ),
         ),
         const SizedBox(width: AppSpace.s),
@@ -434,7 +443,7 @@ class _SubjectCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    if (subject.documentNumber?.isNotEmpty == true) ...[
+                    if (subject.documentNumber?.isNotEmpty ?? false) ...[
                       Text(
                         'C.I. ${subject.documentNumber}',
                         style: theme.textTheme.labelSmall?.copyWith(
@@ -465,7 +474,7 @@ class _SubjectCard extends StatelessWidget {
                             vertical: AppSpace.xs,
                           ),
                           child: Text(
-                            subject.role?.trim().isNotEmpty == true
+                            subject.role?.trim().isNotEmpty ?? false
                                 ? subject.role!
                                 : 'Sujeto procesal',
                             style: theme.textTheme.labelSmall?.copyWith(

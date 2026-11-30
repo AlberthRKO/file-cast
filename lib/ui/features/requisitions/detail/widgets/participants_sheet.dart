@@ -118,9 +118,15 @@ class _ParticipantsSheetHeader extends StatelessWidget {
             color: theme.colorScheme.primaryContainer,
             borderRadius: BorderRadius.circular(AppRadius.m),
           ),
-          child: Icon(
-            Icons.groups_2_outlined,
-            color: theme.colorScheme.onPrimaryContainer,
+          alignment: Alignment.center,
+          child: SvgPicture.asset(
+            'assets/images/icons/users.svg',
+            width: AppSize.iconL,
+            height: AppSize.iconL,
+            colorFilter: ColorFilter.mode(
+              theme.colorScheme.onPrimaryContainer,
+              BlendMode.srcIn,
+            ),
           ),
         ),
         const SizedBox(width: AppSpace.s),
@@ -207,7 +213,7 @@ class _ParticipantRoleCard extends StatelessWidget {
           LayoutBuilder(
             builder: (context, constraints) {
               final largeText =
-                  MediaQuery.textScalerOf(context).scale(14.0) > 18.0;
+                  MediaQuery.textScalerOf(context).scale(14) > 18.0;
               final identity = _ParticipantIdentity(
                 name: name,
                 documentNumber: participant.documentNumber,
@@ -296,7 +302,7 @@ class _ParticipantIdentity extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (documentNumber?.trim().isNotEmpty == true) ...[
+              if (documentNumber?.trim().isNotEmpty ?? false) ...[
                 Text(
                   'C.I. ${documentNumber!.trim()}',
                   style: theme.textTheme.labelSmall?.copyWith(
