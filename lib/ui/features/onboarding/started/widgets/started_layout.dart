@@ -144,9 +144,13 @@ class _AppName extends StatelessWidget {
   Widget build(BuildContext context) {
     return Text(
       name,
-      style: Theme.of(
-        context,
-      ).textTheme.headlineLarge?.copyWith(fontWeight: FontWeight.bold),
+      style:
+          Theme.of(
+            context,
+          ).textTheme.headlineLarge?.copyWith(
+            color: BrandTheme.of(context).onFolder,
+            fontWeight: FontWeight.bold,
+          ),
     );
   }
 }
@@ -165,11 +169,11 @@ class _StartedMessage extends StatelessWidget {
       title: content.title,
       subtitle: content.subtitle,
       titleStyle: theme.textTheme.headlineLarge?.copyWith(
-        color: brand.onDark,
+        color: brand.onFolder,
         fontWeight: FontWeight.w700,
       ),
       subtitleStyle: theme.textTheme.bodySmall?.copyWith(
-        color: theme.hintColor,
+        color: brand.onFolder.withValues(alpha: .72),
         fontWeight: FontWeight.w600,
       ),
     );

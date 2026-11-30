@@ -50,10 +50,10 @@ class LoginForm extends StatelessWidget {
               subtitle: 'Ingresa tus credenciales para continuar',
               titleStyle: theme.textTheme.headlineSmall?.copyWith(
                 fontWeight: FontWeight.bold,
-                color: brand.onDark,
+                color: brand.onFolder,
               ),
               subtitleStyle: theme.textTheme.bodyMedium?.copyWith(
-                color: brand.onDark.withOpacity(0.7),
+                color: brand.onFolder.withValues(alpha: .72),
               ),
             ),
             SizedBox(height: compactHeight ? AppSpace.l : AppSpace.xl),

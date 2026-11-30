@@ -36,6 +36,10 @@ class RequisitionSearchInput extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final searchEnabled = enabled && canSearch;
+    final searchIconColor = searchEnabled
+        ? scheme.onPrimary
+        : scheme.onSurface.withValues(alpha: .38);
 
     return TextField(
       controller: controller,
@@ -45,7 +49,7 @@ class RequisitionSearchInput extends StatelessWidget {
       onChanged: onChanged,
       textInputAction: TextInputAction.search,
       onSubmitted: (_) {
-        if (canSearch) onSearch();
+        if (searchEnabled) onSearch();
       },
       style: theme.textTheme.bodyLarge,
       decoration: InputDecoration(
@@ -58,7 +62,7 @@ class RequisitionSearchInput extends StatelessWidget {
         errorText: errorText,
         suffixIcon: IconButton.filled(
           tooltip: tooltip,
-          onPressed: canSearch ? onSearch : null,
+          onPressed: searchEnabled ? onSearch : null,
           style: IconButton.styleFrom(
             backgroundColor: scheme.primary,
             foregroundColor: scheme.onPrimary,
@@ -73,6 +77,9 @@ class RequisitionSearchInput extends StatelessWidget {
           ),
           icon: SvgPicture.asset(
             'assets/images/icons/search.svg',
+            width: AppSize.iconM,
+            height: AppSize.iconM,
+            colorFilter: ColorFilter.mode(searchIconColor, BlendMode.srcIn),
           ),
         ),
       ),

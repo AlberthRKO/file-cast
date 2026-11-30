@@ -1158,11 +1158,10 @@ class _RequisitionSummaryCard extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             SvgPicture.asset(
               hasCase
-                  ? 'assets/images/icons/folder.svg'
+                  ? 'assets/images/icons/contrato.svg'
                   : 'assets/images/icons/cardEmployee.svg',
               width: AppSize.iconL,
               height: AppSize.iconL,

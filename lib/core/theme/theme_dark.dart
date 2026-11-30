@@ -22,6 +22,7 @@ ThemeData get dark => ThemeData(
     BrandTheme(
       headerGradientStart: Color(0xFF312C69),
       onDark: textWhite,
+      onFolder: textWhite,
       folderFront: folder1,
       folderMiddle: folder2,
       folderBack: folder3,

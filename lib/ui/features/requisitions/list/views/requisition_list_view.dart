@@ -86,7 +86,6 @@ class _RequisitionListConnector extends StatelessWidget {
     return showAppModalBottomSheet<void>(
       context: context,
       useSafeArea: true,
-      backgroundColor: Theme.of(context).cardColor,
       maxWidth: AppSize.formMaxWidth,
       builder: (sheetContext) => SettingsActionsSheet(
         themeController: themeController,

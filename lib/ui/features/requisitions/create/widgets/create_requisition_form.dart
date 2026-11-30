@@ -153,10 +153,11 @@ class _Header extends StatelessWidget {
               color: theme.colorScheme.primary.withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(AppRadius.m),
             ),
+            alignment: Alignment.center,
             child: SvgPicture.asset(
               'assets/images/icons/file.svg',
-              width: 24,
-              height: 24,
+              width: AppSize.iconL,
+              height: AppSize.iconL,
               colorFilter: ColorFilter.mode(
                 theme.colorScheme.primary,
                 BlendMode.srcIn,

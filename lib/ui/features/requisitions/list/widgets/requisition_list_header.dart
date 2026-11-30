@@ -1,5 +1,4 @@
 import 'package:file_cast/core/constants/complemento.dart';
-import 'package:file_cast/core/theme/colors.dart';
 import 'package:file_cast/ui/core/theme/layout_tokens.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -21,7 +20,6 @@ class RequisitionListHeader extends StatelessWidget {
     required this.filtersActive,
     this.identityLabel = 'C.I. — · ID —',
     this.userName = 'Usuario',
-    this.notificationCount = 2,
     super.key,
   });
 
@@ -36,7 +34,6 @@ class RequisitionListHeader extends StatelessWidget {
   final bool filtersActive;
   final String identityLabel;
   final String userName;
-  final int notificationCount;
 
   @override
   Widget build(BuildContext context) {
@@ -69,7 +66,6 @@ class RequisitionListHeader extends StatelessWidget {
                     compact: compact,
                     identityLabel: identityLabel,
                     userName: userName,
-                    notificationCount: notificationCount,
                     onSettings: onSettings,
                   ),
                   const SizedBox(height: AppSpace.s),
@@ -141,14 +137,12 @@ class _IdentityRow extends StatelessWidget {
     required this.compact,
     required this.identityLabel,
     required this.userName,
-    required this.notificationCount,
     required this.onSettings,
   });
 
   final bool compact;
   final String identityLabel;
   final String userName;
-  final int notificationCount;
   final VoidCallback onSettings;
 
   @override
@@ -192,20 +186,7 @@ class _IdentityRow extends StatelessWidget {
             ],
           ),
         ),
-        if (!compact) ...[
-          Icon(
-            Icons.cloud_off_outlined,
-            size: AppSize.iconS,
-            color: theme.hintColor,
-          ),
-          const SizedBox(width: AppSpace.xs),
-          Text('Datos locales', style: theme.textTheme.bodySmall),
-          const SizedBox(width: AppSpace.m),
-        ],
-        _NotificationButton(
-          count: notificationCount,
-          onTap: onSettings,
-        ),
+        _SettingsButton(onTap: onSettings),
       ],
     );
   }
@@ -314,10 +295,9 @@ class _HeaderAction extends StatelessWidget {
   }
 }
 
-class _NotificationButton extends StatelessWidget {
-  const _NotificationButton({required this.count, required this.onTap});
+class _SettingsButton extends StatelessWidget {
+  const _SettingsButton({required this.onTap});
 
-  final int count;
   final VoidCallback onTap;
 
   @override
@@ -331,44 +311,12 @@ class _NotificationButton extends StatelessWidget {
         customBorder: const CircleBorder(),
         child: SizedBox.square(
           dimension: AppSize.minTouchTarget,
-          child: Stack(
-            clipBehavior: Clip.none,
-            alignment: Alignment.center,
-            children: [
-              SvgPicture.asset(
-                '${assetImgIcon}notification.svg',
-                width: AppSize.iconM,
-                colorFilter: ColorFilter.mode(
-                  theme.textTheme.bodyLarge?.color ?? theme.primaryColor,
-                  BlendMode.srcIn,
-                ),
-              ),
-              if (count > 0)
-                Positioned(
-                  right: 2,
-                  top: 2,
-                  child: Container(
-                    constraints: const BoxConstraints(
-                      minWidth: 18,
-                      minHeight: 18,
-                    ),
-                    padding: const EdgeInsets.symmetric(horizontal: 3),
-                    decoration: BoxDecoration(
-                      color: theme.primaryColor,
-                      shape: BoxShape.circle,
-                      border: Border.all(color: theme.cardColor),
-                    ),
-                    alignment: Alignment.center,
-                    child: Text(
-                      count > 9 ? '9+' : '$count',
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: textWhite,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                ),
-            ],
+          child: Center(
+            child: SvgPicture.asset(
+              '${assetImgIcon}settings.svg',
+              width: AppSize.iconL,
+              color: theme.textTheme.bodyLarge!.color,
+            ),
           ),
         ),
       ),

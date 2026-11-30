@@ -5,6 +5,7 @@ final class BrandTheme extends ThemeExtension<BrandTheme> {
   const BrandTheme({
     required this.headerGradientStart,
     required this.onDark,
+    required this.onFolder,
     required this.folderFront,
     required this.folderMiddle,
     required this.folderBack,
@@ -17,6 +18,7 @@ final class BrandTheme extends ThemeExtension<BrandTheme> {
 
   final Color headerGradientStart;
   final Color onDark;
+  final Color onFolder;
   final Color folderFront;
   final Color folderMiddle;
   final Color folderBack;
@@ -36,6 +38,7 @@ final class BrandTheme extends ThemeExtension<BrandTheme> {
   BrandTheme copyWith({
     Color? headerGradientStart,
     Color? onDark,
+    Color? onFolder,
     Color? folderFront,
     Color? folderMiddle,
     Color? folderBack,
@@ -48,6 +51,7 @@ final class BrandTheme extends ThemeExtension<BrandTheme> {
     return BrandTheme(
       headerGradientStart: headerGradientStart ?? this.headerGradientStart,
       onDark: onDark ?? this.onDark,
+      onFolder: onFolder ?? this.onFolder,
       folderFront: folderFront ?? this.folderFront,
       folderMiddle: folderMiddle ?? this.folderMiddle,
       folderBack: folderBack ?? this.folderBack,
@@ -70,6 +74,7 @@ final class BrandTheme extends ThemeExtension<BrandTheme> {
         t,
       )!,
       onDark: Color.lerp(onDark, other.onDark, t)!,
+      onFolder: Color.lerp(onFolder, other.onFolder, t)!,
       folderFront: Color.lerp(folderFront, other.folderFront, t)!,
       folderMiddle: Color.lerp(folderMiddle, other.folderMiddle, t)!,
       folderBack: Color.lerp(folderBack, other.folderBack, t)!,

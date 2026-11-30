@@ -164,7 +164,7 @@ class _LoginBrandPane extends StatelessWidget {
                 appName,
                 textAlign: TextAlign.center,
                 style: theme.textTheme.headlineSmall?.copyWith(
-                  color: brand.onDark,
+                  color: brand.onFolder,
                   fontWeight: FontWeight.bold,
                 ),
               ),
