@@ -36,7 +36,7 @@ class AppConnectivityBanner extends StatelessWidget {
           child: ConstrainedBox(
             constraints: const BoxConstraints(
               minHeight: AppSize.minTouchTarget,
-              maxWidth: 156,
+              maxWidth: 190,
             ),
             child: Padding(
               padding: const EdgeInsets.symmetric(
@@ -82,16 +82,105 @@ class AppConnectivityBanner extends StatelessWidget {
     final navigatorContext = navigatorKey.currentState?.overlay?.context;
     if (navigatorContext == null) return Future<void>.value();
 
-    final status = viewModel.status;
     final theme = Theme.of(context);
-    final presentation = _presentation(status, theme.colorScheme);
     return showAppModalBottomSheet<void>(
       context: navigatorContext,
       useSafeArea: true,
       maxWidth: AppSize.messageMaxWidth,
       backgroundColor: theme.cardColor,
-      builder: (sheetContext) {
-        final scheme = Theme.of(sheetContext).colorScheme;
+      builder: (_) => _ConnectivityStatusContent(
+        viewModel: viewModel,
+        presentationForStatus: _presentation,
+      ),
+    );
+  }
+
+  _ConnectivityPresentation _presentation(
+    ConnectivityStatus status,
+    ColorScheme colors,
+  ) {
+    return switch (status) {
+      ConnectivityStatus.checking => _ConnectivityPresentation(
+        title: 'Comprobando conexión',
+        compactLabel: 'Verificando',
+        semantics: 'Comprobando conexión con File Cast',
+        description:
+            'La aplicación está verificando si el servicio institucional está disponible.',
+        iconAsset: 'sync.svg',
+        background: colors.surfaceContainerHighest,
+        foreground: colors.onSurfaceVariant,
+      ),
+      ConnectivityStatus.online => _ConnectivityPresentation(
+        title: 'Modo en línea',
+        compactLabel: 'En línea',
+        semantics: 'File Cast está en línea',
+        description:
+            'El servicio institucional está disponible. Las evidencias pendientes pueden sincronizarse.',
+        iconAsset: 'check.svg',
+        background: colors.primaryContainer,
+        foreground: colors.onPrimaryContainer,
+      ),
+      ConnectivityStatus.offline => _ConnectivityPresentation(
+        title: 'Modo sin conexión',
+        compactLabel: 'Sin conexión',
+        semantics: 'File Cast está sin conexión y trabaja localmente',
+        description:
+            'Puedes consultar la información guardada y registrar evidencias locales. Se sincronizarán al recuperar conexión.',
+        iconAsset: 'alert.svg',
+        background: colors.errorContainer,
+        foreground: colors.onErrorContainer,
+      ),
+      ConnectivityStatus.limited => _ConnectivityPresentation(
+        title: 'Servidor no disponible',
+        compactLabel: 'Sin servidor',
+        semantics:
+            'File Cast no tiene conexión con el servidor y trabaja localmente',
+        description:
+            'Hay red, pero el servicio institucional no responde correctamente. El trabajo local permanece disponible.',
+        iconAsset: 'alert.svg',
+        background: colors.tertiaryContainer,
+        foreground: colors.onTertiaryContainer,
+      ),
+    };
+  }
+}
+
+class _ConnectivityStatusContent extends StatefulWidget {
+  const _ConnectivityStatusContent({
+    required this.viewModel,
+    required this.presentationForStatus,
+  });
+
+  final ConnectivityViewModel viewModel;
+  final _ConnectivityPresentation Function(ConnectivityStatus, ColorScheme)
+  presentationForStatus;
+
+  @override
+  State<_ConnectivityStatusContent> createState() =>
+      _ConnectivityStatusContentState();
+}
+
+class _ConnectivityStatusContentState
+    extends State<_ConnectivityStatusContent> {
+  Future<void> _retry() async {
+    await widget.viewModel.retry();
+    if (!mounted) return;
+    if (widget.viewModel.status == ConnectivityStatus.online) {
+      Navigator.of(context).pop();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: widget.viewModel,
+      builder: (context, _) {
+        final theme = Theme.of(context);
+        final scheme = theme.colorScheme;
+        final status = widget.viewModel.status;
+        final checking = status == ConnectivityStatus.checking;
+        final presentation = widget.presentationForStatus(status, scheme);
+
         return Padding(
           padding: const EdgeInsets.fromLTRB(
             AppSpace.l,
@@ -135,7 +224,7 @@ class AppConnectivityBanner extends StatelessWidget {
               const SizedBox(height: AppSpace.s),
               Text(
                 presentation.title,
-                style: Theme.of(sheetContext).textTheme.titleMedium?.copyWith(
+                style: theme.textTheme.titleMedium?.copyWith(
                   fontWeight: FontWeight.w700,
                 ),
                 textAlign: TextAlign.center,
@@ -143,82 +232,46 @@ class AppConnectivityBanner extends StatelessWidget {
               const SizedBox(height: AppSpace.s),
               Text(
                 presentation.description,
-                style: Theme.of(sheetContext).textTheme.bodyMedium,
+                style: theme.textTheme.bodyMedium,
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: AppSpace.l),
               FilledButton.icon(
-                onPressed: status == ConnectivityStatus.checking
+                onPressed: checking
                     ? null
-                    : () {
-                        Navigator.of(sheetContext).pop();
-                        viewModel.retry();
-                      },
-                icon: SvgPicture.asset(
-                  'assets/images/icons/refresh.svg',
-                  width: AppSize.iconM,
-                  height: AppSize.iconM,
-                  colorFilter: ColorFilter.mode(
-                    scheme.onPrimary,
-                    BlendMode.srcIn,
-                  ),
+                    : status == ConnectivityStatus.online
+                    ? () => Navigator.of(context).pop()
+                    : _retry,
+                icon: checking
+                    ? SizedBox.square(
+                        dimension: AppSize.iconM,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: scheme.onPrimary,
+                        ),
+                      )
+                    : SvgPicture.asset(
+                        'assets/images/icons/refresh.svg',
+                        width: AppSize.iconM,
+                        height: AppSize.iconM,
+                        colorFilter: ColorFilter.mode(
+                          scheme.onPrimary,
+                          BlendMode.srcIn,
+                        ),
+                      ),
+                label: Text(
+                  checking
+                      ? 'Comprobando...'
+                      : status == ConnectivityStatus.online
+                      ? 'Cerrar'
+                      : 'Comprobar conexión',
                 ),
-                label: const Text('Comprobar conexión'),
               ),
             ],
           ),
         );
       },
     );
-  }
-
-  _ConnectivityPresentation _presentation(
-    ConnectivityStatus status,
-    ColorScheme colors,
-  ) {
-    return switch (status) {
-      ConnectivityStatus.checking => _ConnectivityPresentation(
-        title: 'Comprobando conexión',
-        compactLabel: 'Verificando',
-        semantics: 'Comprobando conexión con File Cast',
-        description:
-            'La aplicación está verificando si el servicio institucional está disponible.',
-        iconAsset: 'sync.svg',
-        background: colors.surfaceContainerHighest,
-        foreground: colors.onSurfaceVariant,
-      ),
-      ConnectivityStatus.online => _ConnectivityPresentation(
-        title: 'Modo en línea',
-        compactLabel: 'En línea',
-        semantics: 'File Cast está en línea',
-        description:
-            'El servicio institucional está disponible. Las evidencias pendientes pueden sincronizarse.',
-        iconAsset: 'check.svg',
-        background: colors.primaryContainer,
-        foreground: colors.onPrimaryContainer,
-      ),
-      ConnectivityStatus.offline => _ConnectivityPresentation(
-        title: 'Modo sin conexión',
-        compactLabel: 'Sin conexión',
-        semantics: 'File Cast está sin conexión y trabaja localmente',
-        description:
-            'Puedes consultar la información guardada y registrar evidencias locales. Se sincronizarán al recuperar conexión.',
-        iconAsset: 'alert.svg',
-        background: colors.errorContainer,
-        foreground: colors.onErrorContainer,
-      ),
-      ConnectivityStatus.limited => _ConnectivityPresentation(
-        title: 'Sin conexión al servidor',
-        compactLabel: 'Sin conexión',
-        semantics:
-            'File Cast no tiene conexión con el servidor y trabaja localmente',
-        description:
-            'Hay red, pero el servicio institucional no responde correctamente. El trabajo local permanece disponible.',
-        iconAsset: 'alert.svg',
-        background: colors.tertiaryContainer,
-        foreground: colors.onTertiaryContainer,
-      ),
-    };
   }
 }
 

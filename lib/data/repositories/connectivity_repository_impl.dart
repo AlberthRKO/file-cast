@@ -42,12 +42,10 @@ class ConnectivityRepositoryImpl implements ConnectivityRepository {
     await refresh();
   }
 
-  void _onConnectivityChanged(List<ConnectivityResult> results) {
+  void _onConnectivityChanged(List<ConnectivityResult> _) {
     _debounce?.cancel();
-    if (_hasNoLink(results)) {
-      _emit(ConnectivityStatus.offline);
-      return;
-    }
+    // La información del transporte puede llegar tarde o reportar `none`
+    // brevemente durante un cambio de red. El backend confirma el estado.
     _debounce = Timer(_changeDebounce, () {
       unawaited(refresh());
     });
@@ -65,24 +63,21 @@ class ConnectivityRepositoryImpl implements ConnectivityRepository {
   }
 
   Future<ConnectivityStatus> _refresh() async {
-    late final List<ConnectivityResult> connections;
+    List<ConnectivityResult>? connections;
     try {
       connections = await _connectivity.checkConnectivity();
     } on Object {
-      _emit(ConnectivityStatus.offline);
-      return _currentStatus;
+      // Un error del plugin no demuestra que el servidor sea inaccesible.
     }
-    if (_hasNoLink(connections)) {
-      _emit(ConnectivityStatus.offline);
-      return _currentStatus;
-    }
-
     final reachability = await _internetChecker.checkBackend();
     _emit(
       switch (reachability) {
         BackendReachability.reachable => ConnectivityStatus.online,
         BackendReachability.degraded => ConnectivityStatus.limited,
-        BackendReachability.unreachable => ConnectivityStatus.offline,
+        BackendReachability.unreachable =>
+          connections != null && _hasNoLink(connections)
+              ? ConnectivityStatus.offline
+              : ConnectivityStatus.limited,
       },
     );
     return _currentStatus;

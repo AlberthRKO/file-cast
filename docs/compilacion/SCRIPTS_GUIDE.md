@@ -134,3 +134,25 @@ archivos `ic_launcher.xml` dentro de `mipmap-anydpi-v26` si cambias la
 configuración. Los launchers pueden aplicar máscaras o tratamientos propios a
 los íconos; la transparencia del PNG no obliga a todos los dispositivos a
 mostrarlos de idéntica manera.
+
+## Splash de inicio
+
+Cada flavor tiene un archivo `flutter_native_splash-<flavor>.yaml` y un PNG en
+`assets/<cliente>/splash_icon/` o `assets/common/splash_icon/`. En Android 12+
+se configura `android_12.image` explícitamente: si falta, Android muestra el
+ícono del launcher, que puede verse pixelado al ampliarse.
+
+Para generar los recursos nativos de todos los flavors después de cambiar los
+PNG o los YAML:
+
+```bash
+dart run flutter_native_splash:create --all-flavors
+```
+
+También puedes generar uno con
+`dart run flutter_native_splash:create --flavor development` (sustituye el
+nombre del flavor). El splash de Android 12+ recorta el ícono en un círculo;
+conviene preparar un PNG de 1152 × 1152 px sin fondo detrás del ícono y
+mantener el dibujo dentro de un círculo central de 768 px. Los PNG actuales
+de `cliente1` y `cliente2` son de 360 × 360 px; para máxima nitidez deben
+reemplazarse por originales de mayor resolución, no solo ampliarse.
