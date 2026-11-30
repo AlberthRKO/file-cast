@@ -13,6 +13,7 @@ class RequisitionFilters extends StatelessWidget {
     required this.onStatusChanged,
     required this.onDatePressed,
     required this.onClear,
+    this.queryActive = false,
     this.vertical = false,
     super.key,
   });
@@ -23,10 +24,11 @@ class RequisitionFilters extends StatelessWidget {
   final ValueChanged<RequisitionStatus?> onStatusChanged;
   final VoidCallback onDatePressed;
   final VoidCallback onClear;
+  final bool queryActive;
   final bool vertical;
 
   bool get _hasFilters =>
-      status != null || startDate != null || endDate != null;
+      queryActive || status != null || startDate != null || endDate != null;
 
   @override
   Widget build(BuildContext context) {
@@ -113,7 +115,7 @@ class RequisitionFilters extends StatelessWidget {
     );
 
     final clearButton = TextButton.icon(
-      onPressed: _hasFilters ? onClear : null,
+      onPressed: onClear,
       icon: const Icon(Icons.filter_alt_off_outlined),
       label: const Text('Limpiar'),
     );
@@ -125,8 +127,10 @@ class RequisitionFilters extends StatelessWidget {
           statusField,
           const SizedBox(height: AppSpace.m),
           dateField,
-          const SizedBox(height: AppSpace.s),
-          SizedBox(height: AppSize.minTouchTarget, child: clearButton),
+          if (_hasFilters) ...[
+            const SizedBox(height: AppSpace.s),
+            SizedBox(height: AppSize.minTouchTarget, child: clearButton),
+          ],
         ],
       );
     }
@@ -138,7 +142,8 @@ class RequisitionFilters extends StatelessWidget {
       children: [
         SizedBox(width: 230, child: statusField),
         SizedBox(width: 240, child: dateField),
-        SizedBox(height: AppSize.minTouchTarget, child: clearButton),
+        if (_hasFilters)
+          SizedBox(height: AppSize.minTouchTarget, child: clearButton),
       ],
     );
   }

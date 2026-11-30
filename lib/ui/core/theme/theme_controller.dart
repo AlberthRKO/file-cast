@@ -9,6 +9,15 @@ class ThemeController extends ChangeNotifier {
        _darkMode = initialDarkMode;
 
   static const _themeKey = 'dark_mode';
+  static Future<bool> readInitialDarkMode(SecureStorageService storage) async {
+    try {
+      final storedTheme = await storage.read(_themeKey);
+      return storedTheme == null ? true : storedTheme == 'true';
+    } on Object {
+      return true;
+    }
+  }
+
   final SecureStorageService _storage;
   bool _darkMode;
 

@@ -59,7 +59,7 @@ import 'package:provider/provider.dart';
 import 'package:provider/single_child_widget.dart';
 
 class DependencyInjection {
-  static List<SingleChildWidget> providers() {
+  static List<SingleChildWidget> providers({required bool initialDarkMode}) {
     return [
       Provider<FlutterSecureStorage>(
         create: (_) => const FlutterSecureStorage(),
@@ -394,12 +394,11 @@ class DependencyInjection {
       ChangeNotifierProxyProvider<SecureStorageService, ThemeController>(
         create: (context) => ThemeController(
           storage: context.read<SecureStorageService>(),
-          initialDarkMode: true,
-        )..loadTheme(),
+          initialDarkMode: initialDarkMode,
+        ),
         update: (_, storage, controller) =>
             controller ??
-            (ThemeController(storage: storage, initialDarkMode: true)
-              ..loadTheme()),
+            ThemeController(storage: storage, initialDarkMode: initialDarkMode),
       ),
     ];
   }

@@ -26,6 +26,7 @@ import 'package:file_cast/ui/features/requisitions/create/views/create_requisiti
 import 'package:file_cast/ui/features/auth/session/auth_session_controller.dart';
 import 'package:file_cast/ui/features/settings/widgets/settings_actions_sheet.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
@@ -116,31 +117,17 @@ class _RequisitionListConnector extends StatelessWidget {
       // el cierre de sesión solicitado por el operador.
     }
 
-    if (hasPendingEvidence) {
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          icon: const Icon(Icons.cloud_off_outlined),
-          title: const Text('Hay evidencias pendientes'),
-          content: const Text(
-            'Las evidencias permanecerán cifradas en este dispositivo. '
-            'Para sincronizarlas tendrás que volver a iniciar sesión con esta misma cuenta.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: const Text('Cancelar'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: const Text('Cerrar sesión'),
-            ),
-          ],
-        ),
-      );
-      if (confirmed != true) return;
-    }
-
+    if (!context.mounted) return;
+    final confirmed = await showAppModalBottomSheet<bool>(
+      context: context,
+      maxWidth: AppSize.formMaxWidth,
+      builder: (sheetContext) => _ConfirmLogoutSheet(
+        hasPendingEvidence: hasPendingEvidence,
+        onCancel: () => Navigator.of(sheetContext).pop(false),
+        onConfirm: () => Navigator.of(sheetContext).pop(true),
+      ),
+    );
+    if (confirmed != true) return;
     await authSessionController.logout();
   }
 
@@ -152,6 +139,80 @@ class _RequisitionListConnector extends StatelessWidget {
         : 'C.I. $document';
     final idLabel = id == null || id.isEmpty ? 'ID —' : 'ID $id';
     return '$documentLabel · $idLabel';
+  }
+}
+
+class _ConfirmLogoutSheet extends StatelessWidget {
+  const _ConfirmLogoutSheet({
+    required this.hasPendingEvidence,
+    required this.onCancel,
+    required this.onConfirm,
+  });
+
+  final bool hasPendingEvidence;
+  final VoidCallback onCancel;
+  final VoidCallback onConfirm;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Material(
+      color: theme.cardColor,
+      borderRadius: const BorderRadius.vertical(
+        top: Radius.circular(AppRadius.l),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpace.l),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('Cerrar sesión', style: theme.textTheme.titleLarge),
+              const SizedBox(height: AppSpace.s),
+              Text(
+                hasPendingEvidence
+                    ? '¿Deseas cerrar sesión? Hay evidencias pendientes de sincronización. Permanecerán cifradas en este dispositivo y tendrás que volver a iniciar sesión con esta cuenta para sincronizarlas.'
+                    : '¿Deseas cerrar la sesión actual en este dispositivo?',
+              ),
+              const SizedBox(height: AppSpace.l),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: onCancel,
+                      child: const Text('Cancelar'),
+                    ),
+                  ),
+                  const SizedBox(width: AppSpace.s),
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: onConfirm,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: scheme.error,
+                        foregroundColor: scheme.onError,
+                      ),
+                      icon: SvgPicture.asset(
+                        'assets/images/icons/logout.svg',
+                        width: AppSize.iconS,
+                        height: AppSize.iconS,
+                        colorFilter: ColorFilter.mode(
+                          scheme.onError,
+                          BlendMode.srcIn,
+                        ),
+                      ),
+                      label: const Text('Cerrar sesión'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
 
@@ -341,6 +402,7 @@ class _RequisitionListViewState extends State<RequisitionListView> {
                     status: _viewModel.state.statusFilter,
                     startDate: _viewModel.state.startDate,
                     endDate: _viewModel.state.endDate,
+                    queryActive: _viewModel.state.query.trim().isNotEmpty,
                     onStatusChanged: _updateStatus,
                     onDatePressed: () => _selectDateRange(sheetContext),
                     onClear: _clearFilters,
@@ -528,6 +590,7 @@ class _WideActions extends StatelessWidget {
           status: state.statusFilter,
           startDate: state.startDate,
           endDate: state.endDate,
+          queryActive: state.query.trim().isNotEmpty,
           onStatusChanged: onStatusChanged,
           onDatePressed: onDatePressed,
           onClear: onClear,

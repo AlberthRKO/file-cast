@@ -123,31 +123,32 @@ class RequisitionCard extends StatelessWidget {
               ),
               const SizedBox(height: AppSpace.m),
               Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Flexible(
-                    child: _EvidencePill(
-                      assetName: 'camera.svg',
-                      count: requisition.imageEvidenceCount,
-                      label: 'Capturas',
+                  Expanded(
+                    child: Wrap(
+                      spacing: AppSpace.s,
+                      runSpacing: AppSpace.s,
+                      children: [
+                        _EvidencePill(
+                          assetName: 'camera.svg',
+                          count: requisition.imageEvidenceCount,
+                          label: 'Capturas',
+                        ),
+                        _EvidencePill(
+                          assetName: 'video.svg',
+                          count: requisition.videoEvidenceCount,
+                          label: 'Videos',
+                        ),
+                        _EvidencePill(
+                          icon: Icons.description_outlined,
+                          count: documentEvidenceCount,
+                          label: 'Documentos',
+                        ),
+                      ],
                     ),
                   ),
                   const SizedBox(width: AppSpace.s),
-                  Flexible(
-                    child: _EvidencePill(
-                      assetName: 'video.svg',
-                      count: requisition.videoEvidenceCount,
-                      label: 'Videos',
-                    ),
-                  ),
-                  const SizedBox(width: AppSpace.s),
-                  Flexible(
-                    child: _EvidencePill(
-                      icon: Icons.description_outlined,
-                      count: documentEvidenceCount,
-                      label: 'Documentos',
-                    ),
-                  ),
-                  const Spacer(),
                   RequisitionDetailsButton(onTap: onPressed),
                 ],
               ),
@@ -198,15 +199,13 @@ class _EvidencePill extends StatelessWidget {
           else
             Icon(icon, size: AppSize.iconS, color: primary),
           const SizedBox(width: AppSpace.xs),
-          Flexible(
-            child: Text(
-              '$count $label',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: primary,
-                fontWeight: FontWeight.w600,
-              ),
+          Text(
+            '$count $label',
+            maxLines: 1,
+            softWrap: false,
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: primary,
+              fontWeight: FontWeight.w600,
             ),
           ),
         ],

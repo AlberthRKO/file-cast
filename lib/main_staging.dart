@@ -7,8 +7,10 @@ import 'package:provider/provider.dart';
 void main() {
   Config.appFlavor = Flavor.staging;
   bootstrap(
-    () => MultiProvider(
-      providers: DependencyInjection.providers(),
+    (initialDarkMode) => MultiProvider(
+      providers: DependencyInjection.providers(
+        initialDarkMode: initialDarkMode,
+      ),
       child: const App(),
     ),
   );
