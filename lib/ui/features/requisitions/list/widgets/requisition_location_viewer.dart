@@ -1,6 +1,7 @@
 import 'package:file_cast/domain/models/requisition.dart';
 import 'package:file_cast/ui/core/theme/layout_tokens.dart';
 import 'package:file_cast/ui/core/widgets/app_form_input_icon.dart';
+import 'package:file_cast/ui/features/requisitions/widgets/requisition_map_pin.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
@@ -81,13 +82,10 @@ class RequisitionLocationViewer extends StatelessWidget {
                           markers: [
                             Marker(
                               point: center,
-                              width: 48,
-                              height: 48,
-                              child: const Icon(
-                                Icons.location_pin,
-                                color: Colors.red,
-                                size: 48,
-                              ),
+                              width: RequisitionMapPin.width,
+                              height: RequisitionMapPin.height,
+                              alignment: Alignment.topCenter,
+                              child: const RequisitionMapPin(),
                             ),
                           ],
                         ),

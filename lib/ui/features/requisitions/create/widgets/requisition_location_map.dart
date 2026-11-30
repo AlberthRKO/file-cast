@@ -1,5 +1,6 @@
 import 'package:file_cast/domain/models/requisition_creation.dart';
 import 'package:file_cast/ui/core/theme/layout_tokens.dart';
+import 'package:file_cast/ui/features/requisitions/widgets/requisition_map_pin.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
@@ -263,21 +264,20 @@ class _RequisitionLocationMapState extends State<RequisitionLocationMap>
                       ),
                   ],
                 ),
-                const IgnorePointer(
-                  child: Center(
-                    child: Icon(
-                      Icons.location_pin,
-                      color: Colors.red,
-                      size: 48,
-                    ),
-                  ),
-                ),
                 if (userLocationOverlapsCenter)
                   IgnorePointer(
                     child: Center(
                       child: _pulsingLocationIndicator(theme),
                     ),
                   ),
+                const IgnorePointer(
+                  child: Center(
+                    child: FractionalTranslation(
+                      translation: Offset(0, -.5),
+                      child: RequisitionMapPin(),
+                    ),
+                  ),
+                ),
                 Positioned(
                   top: AppSpace.s,
                   right: AppSpace.s,
