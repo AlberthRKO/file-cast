@@ -13,13 +13,12 @@ class RequisitionCreationRepositoryImpl
   final bool enableFallbackFixtures;
 
   @override
-  Future<List<EcosystemCaseSummary>> searchCasesByCud(String cud) async {
+  Future<EcosystemCaseSummary?> searchCaseByCud(String cud) async {
     try {
-      final cases = await _service.searchCasesByCud(cud);
-      return cases.map((item) => item.toDomain()).toList(growable: false);
+      return (await _service.searchCaseByCud(cud))?.toDomain();
     } catch (_) {
       if (!enableFallbackFixtures) rethrow;
-      return _fallbackCases(cud);
+      return _fallbackCase(cud);
     }
   }
 
@@ -38,19 +37,17 @@ class RequisitionCreationRepositoryImpl
     return _service.createDraft(draft);
   }
 
-  List<EcosystemCaseSummary> _fallbackCases(String cud) {
-    if (cud.trim().length < 4) return const [];
-    return [
-      EcosystemCaseSummary(
-        id: 1,
-        cud: cud,
-        type: 'Denuncia verbal',
-        division: 'FELCC - Delitos contra la propiedad',
-        status: 'Abierto',
-        subjects: const ['Persona vinculada al expediente'],
-        officials: const ['Fiscal asignado principal'],
-      ),
-    ];
+  EcosystemCaseSummary? _fallbackCase(String cud) {
+    if (cud.trim().length < 4) return null;
+    return EcosystemCaseSummary(
+      id: 1,
+      cud: cud,
+      type: 'Denuncia verbal',
+      division: 'FELCC - Delitos contra la propiedad',
+      status: 'Abierto',
+      subjects: const ['Persona vinculada al expediente'],
+      officials: const ['Fiscal asignado principal'],
+    );
   }
 
   PersonSummary? _fallbackPerson(String ci) {

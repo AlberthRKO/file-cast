@@ -71,7 +71,7 @@ El login enviará `numeroDocumento`, `password`, `deviceId` y `aplicacion`. File
 
 ### Fase 5 — Casos y personas
 
-1. Alinear búsquedas con `/api/v1/file-cast/casos/list` y `/api/v1/file-cast/persona/buscar`.
+1. Alinear búsquedas con `/api/v1/file-cast/casos/por-cud` y `/api/v1/file-cast/persona/buscar`.
 2. Permitir crear una requisa vinculada inicialmente a una persona o a un caso.
 3. Permitir vincular posteriormente el caso definitivo, respetando la versión del agregado.
 

@@ -82,7 +82,6 @@ class RequisitionDetailViewModel extends ChangeNotifier {
   final Map<String, String> _participantRoleErrors = <String, String>{};
   int _caseLinkSearchToken = 0;
   String _caseLinkQuery = '';
-  List<EcosystemCaseSummary> _caseLinkResults = const [];
   EcosystemCaseSummary? _selectedCaseLinkCandidate;
   CaseLinkSearchPhase _caseLinkSearchPhase = CaseLinkSearchPhase.initial;
   String? _caseLinkError;
@@ -226,7 +225,6 @@ class RequisitionDetailViewModel extends ChangeNotifier {
       0;
 
   String get caseLinkQuery => _caseLinkQuery;
-  List<EcosystemCaseSummary> get caseLinkResults => _caseLinkResults;
   EcosystemCaseSummary? get selectedCaseLinkCandidate =>
       _selectedCaseLinkCandidate;
   CaseLinkSearchPhase get caseLinkSearchPhase => _caseLinkSearchPhase;
@@ -1024,29 +1022,13 @@ class RequisitionDetailViewModel extends ChangeNotifier {
     // su respuesta.
     _caseLinkSearchToken++;
     _caseLinkQuery = value;
-    _caseLinkResults = const [];
     _selectedCaseLinkCandidate = null;
     _caseLinkError = null;
     _caseLinkSearchPhase = CaseLinkSearchPhase.initial;
     if (!_disposed) notifyListeners();
   }
 
-  void selectCaseLinkCandidate(EcosystemCaseSummary candidate) {
-    _selectedCaseLinkCandidate = candidate;
-    _caseLinkQuery = candidate.cud;
-    _caseLinkResults = const [];
-    _caseLinkError = null;
-    if (!_disposed) notifyListeners();
-  }
-
-  void clearCaseLinkCandidate() {
-    _selectedCaseLinkCandidate = null;
-    _caseLinkResults = const [];
-    _caseLinkSearchPhase = CaseLinkSearchPhase.initial;
-    if (!_disposed) notifyListeners();
-  }
-
-  Future<void> searchCaseLinkCandidates() async {
+  Future<void> searchCaseLinkByCud() async {
     final query = _caseLinkQuery.trim();
     if (query.length < 4 || _disposed) return;
     if (isWorkingOffline) {
@@ -1060,15 +1042,14 @@ class RequisitionDetailViewModel extends ChangeNotifier {
     _caseLinkError = null;
     if (!_disposed) notifyListeners();
     try {
-      final results = await _creationRepository.searchCasesByCud(query);
+      final caseSummary = await _creationRepository.searchCaseByCud(query);
       if (token != _caseLinkSearchToken || _disposed) return;
-      _caseLinkResults = results;
-      _caseLinkSearchPhase = results.isEmpty
+      _selectedCaseLinkCandidate = caseSummary;
+      _caseLinkSearchPhase = caseSummary == null
           ? CaseLinkSearchPhase.empty
           : CaseLinkSearchPhase.content;
     } catch (error) {
       if (token != _caseLinkSearchToken || _disposed) return;
-      _caseLinkResults = const [];
       _caseLinkSearchPhase = CaseLinkSearchPhase.error;
       _caseLinkError = _messageFromError(
         error,
@@ -1108,7 +1089,6 @@ class RequisitionDetailViewModel extends ChangeNotifier {
         // siguiente refresh lo actualice sin provocar un segundo vínculo.
       }
       _caseLinkQuery = '';
-      _caseLinkResults = const [];
       _selectedCaseLinkCandidate = null;
       _caseLinkSearchPhase = CaseLinkSearchPhase.initial;
       return null;

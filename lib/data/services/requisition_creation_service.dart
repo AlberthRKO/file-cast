@@ -8,29 +8,16 @@ class RequisitionCreationService {
 
   final Http _http;
 
-  Future<List<EcosystemCaseDto>> searchCasesByCud(String cud) async {
-    final result = await _http.request<List<EcosystemCaseDto>>(
-      '/api/v1/file-cast/casos/list',
+  Future<EcosystemCaseDto?> searchCaseByCud(String cud) async {
+    final result = await _http.request<EcosystemCaseDto?>(
+      '/api/v1/file-cast/casos/por-cud',
       method: HttpMethod.post,
-      body: {
-        'size': 5,
-        'page': 1,
-        'where': {'cud': cud.trim()},
-      },
+      body: {'cud': cud.trim()},
       onSucces: (body) {
         final map = _asMap(body);
         final response = _asMap(map['response']);
-        final payload = response['data'];
-        final payloadMap = _asMap(payload);
-        final list = payload is List
-            ? payload
-            : payloadMap['data'] is List
-            ? payloadMap['data'] as List
-            : const [];
-        return list
-            .whereType<Map<String, dynamic>>()
-            .map(EcosystemCaseDto.fromJson)
-            .toList(growable: false);
+        final data = _asMap(response['data']);
+        return data.isEmpty ? null : EcosystemCaseDto.fromJson(data);
       },
     );
 
@@ -38,7 +25,7 @@ class RequisitionCreationService {
       Left(leftValue: final error) => throw StateError(
         error.message ?? 'No se pudo buscar el CUD.',
       ),
-      Right(rightValue: final cases) => cases,
+      Right(rightValue: final caseDto) => caseDto,
       Either() => throw StateError('Respuesta inesperada al buscar el CUD.'),
     };
   }

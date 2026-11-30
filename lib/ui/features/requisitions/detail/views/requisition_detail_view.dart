@@ -39,13 +39,12 @@ import 'package:file_cast/ui/features/requisitions/list/widgets/requisition_loca
 import 'package:file_cast/ui/features/requisitions/widgets/case_subjects_sheet.dart';
 import 'package:file_cast/ui/features/requisitions/widgets/requisition_case_card.dart';
 import 'package:file_cast/ui/features/requisitions/widgets/requisition_person_selection_card.dart';
+import 'package:file_cast/ui/features/requisitions/widgets/requisition_search_input.dart';
 import 'package:file_cast/ui/features/requisitions/widgets/requisition_section_card.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
-import 'package:searchfield/searchfield.dart';
 
 const _detailCardShadow = [
   BoxShadow(
@@ -2537,15 +2536,8 @@ class _CaseLinkSheetState extends State<_CaseLinkSheet> {
   }
 
   Future<void> _search() async {
-    if (!_focusNode.hasFocus) {
-      _focusNode.requestFocus();
-      await Future<void>.delayed(Duration.zero);
-    }
-    await SystemChannels.textInput.invokeMethod<void>('TextInput.hide');
-    await widget.viewModel.searchCaseLinkCandidates();
-    if (mounted) {
-      await SystemChannels.textInput.invokeMethod<void>('TextInput.hide');
-    }
+    _focusNode.unfocus();
+    await widget.viewModel.searchCaseLinkByCud();
   }
 
   @override
@@ -2556,9 +2548,6 @@ class _CaseLinkSheetState extends State<_CaseLinkSheet> {
         final viewModel = widget.viewModel;
         final theme = Theme.of(context);
         final selectedCase = viewModel.selectedCaseLinkCandidate;
-        final maxVisibleSuggestions = MediaQuery.sizeOf(context).height < 480
-            ? 2
-            : 4;
         return Material(
           color: theme.cardColor,
           borderRadius: const BorderRadius.vertical(
@@ -2621,7 +2610,7 @@ class _CaseLinkSheetState extends State<_CaseLinkSheet> {
                                 ),
                                 const SizedBox(height: AppSpace.xs),
                                 Text(
-                                  'Selecciona el caso que corresponde a esta requisa.',
+                                  'Busca el caso que corresponde a esta requisa.',
                                   style: theme.textTheme.bodySmall?.copyWith(
                                     color: theme.colorScheme.onSurfaceVariant,
                                   ),
@@ -2642,121 +2631,24 @@ class _CaseLinkSheetState extends State<_CaseLinkSheet> {
                       RequisitionSectionCard(
                         icon: Icons.search_rounded,
                         title: 'Buscar caso por CUD',
-                        child: LayoutBuilder(
-                          builder: (context, constraints) {
-                            final compact = constraints.maxWidth < 420;
-                            final canSearch =
-                                viewModel.selectedCaseLinkCandidate == null &&
-                                viewModel.caseLinkQuery.trim().length >= 4 &&
-                                viewModel.caseLinkSearchPhase !=
-                                    CaseLinkSearchPhase.loading;
-                            final suggestions = viewModel.caseLinkResults
-                                .map(
-                                  (item) =>
-                                      SearchFieldListItem<EcosystemCaseSummary>(
-                                        item.cud,
-                                        item: item,
-                                        child: ListTile(
-                                          dense: true,
-                                          title: Text(item.cud),
-                                          subtitle: Text(
-                                            '${item.type} - ${item.division}',
-                                          ),
-                                        ),
-                                      ),
-                                )
-                                .toList(growable: false);
-                            final field = Expanded(
-                              child: SearchField<EcosystemCaseSummary>(
+                        child: selectedCase == null
+                            ? RequisitionSearchInput(
                                 controller: _controller,
                                 focusNode: _focusNode,
-                                suggestionState: Suggestion.hidden,
-                                maxSuggestionsInViewPort: maxVisibleSuggestions,
-                                itemHeight: 76,
-                                suggestions: suggestions,
-                                suggestionsDecoration: SuggestionDecoration(
-                                  color: theme.cardColor,
-                                  elevation: 6,
-                                  border: Border.all(
-                                    color: theme.colorScheme.outline.withValues(
-                                      alpha: .18,
-                                    ),
-                                  ),
-                                  borderRadius: BorderRadius.circular(
-                                    AppRadius.s,
-                                  ),
-                                ),
-                                onSearchTextChanged: (query) {
-                                  widget.viewModel.updateCaseLinkQuery(query);
-                                  return const <
-                                    SearchFieldListItem<EcosystemCaseSummary>
-                                  >[];
-                                },
-                                onSuggestionTap: (suggestion) {
-                                  final item = suggestion.item;
-                                  if (item == null) return;
-                                  WidgetsBinding.instance.addPostFrameCallback((
-                                    _,
-                                  ) {
-                                    if (mounted) {
-                                      widget.viewModel.selectCaseLinkCandidate(
-                                        item,
-                                      );
-                                    }
-                                  });
-                                },
-                                textInputAction: TextInputAction.search,
-                                onSubmit: (_) {
-                                  if (canSearch) _search();
-                                },
-                                searchStyle: theme.textTheme.bodyLarge,
-                                suggestionStyle: theme.textTheme.bodyMedium,
-                                searchInputDecoration: InputDecoration(
-                                  labelText: 'Buscar por número de CUD',
-                                  prefixIcon: const AppFormInputIcon(
-                                    asset: 'assets/images/icons/search.svg',
-                                  ),
-                                  errorText: viewModel.caseLinkError,
-                                ),
-                              ),
-                            );
-                            final searchButton = compact
-                                ? IconButton.filledTonal(
-                                    tooltip: 'Buscar CUD',
-                                    onPressed: canSearch ? _search : null,
-                                    icon: const Icon(Icons.search_rounded),
-                                  )
-                                : FilledButton.icon(
-                                    onPressed: canSearch ? _search : null,
-                                    icon: const Icon(Icons.search_rounded),
-                                    label: const Text('Buscar'),
-                                  );
-                            return Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                field,
-                                const SizedBox(width: AppSpace.s),
-                                searchButton,
-                              ],
-                            );
-                          },
-                        ),
-                      ),
-                      ListenableBuilder(
-                        listenable: _focusNode,
-                        builder: (context, _) {
-                          if (!_focusNode.hasFocus ||
-                              selectedCase != null ||
-                              viewModel.caseLinkResults.isEmpty) {
-                            return const SizedBox.shrink();
-                          }
-                          final visibleCount =
-                              viewModel.caseLinkResults.length >
-                                  maxVisibleSuggestions
-                              ? maxVisibleSuggestions
-                              : viewModel.caseLinkResults.length;
-                          return SizedBox(height: visibleCount * 76.0);
-                        },
+                                labelText: 'Ingresa el CUD exacto',
+                                prefixIconAsset:
+                                    'assets/images/icons/search.svg',
+                                tooltip: 'Buscar caso por CUD',
+                                canSearch:
+                                    viewModel.caseLinkQuery.trim().length >=
+                                        4 &&
+                                    viewModel.caseLinkSearchPhase !=
+                                        CaseLinkSearchPhase.loading,
+                                onChanged: viewModel.updateCaseLinkQuery,
+                                onSearch: _search,
+                                errorText: viewModel.caseLinkError,
+                              )
+                            : const SizedBox.shrink(),
                       ),
                       if (viewModel.caseLinkSearchPhase ==
                           CaseLinkSearchPhase.loading)
@@ -2769,7 +2661,7 @@ class _CaseLinkSheetState extends State<_CaseLinkSheet> {
                         Padding(
                           padding: const EdgeInsets.only(top: AppSpace.s),
                           child: Text(
-                            'No se encontraron casos para ese CUD.',
+                            'No se encontró un caso con ese CUD.',
                             style: theme.textTheme.bodySmall,
                           ),
                         ),
@@ -2780,6 +2672,15 @@ class _CaseLinkSheetState extends State<_CaseLinkSheet> {
                           caseType: selectedCase.type,
                           division: selectedCase.division,
                           statusLabel: selectedCase.status,
+                          selectionStyle: true,
+                          flatStyle: true,
+                          stageLabel: selectedCase.stage,
+                          locationLabel: selectedCase.location,
+                          crimes: selectedCase.crimes,
+                          timerTag: selectedCase.timerTag,
+                          timerLabel: selectedCase.timerLabel,
+                          timerEndsAt: selectedCase.timerEndsAt,
+                          timerPaused: selectedCase.timerPaused,
                           onViewSubjects: () => showAppModalBottomSheet<void>(
                             context: context,
                             maxWidth: 560,

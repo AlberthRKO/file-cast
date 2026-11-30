@@ -5,7 +5,6 @@ final class CreateRequisitionState {
     this.mode = RequisitionRegistrationMode.existingCud,
     this.cudQuery = '',
     this.caseSearchPhase = AsyncPhase.initial,
-    this.caseResults = const [],
     this.selectedCase,
     this.personQuery = '',
     this.personSearchPhase = AsyncPhase.initial,
@@ -26,7 +25,6 @@ final class CreateRequisitionState {
   final RequisitionRegistrationMode mode;
   final String cudQuery;
   final AsyncPhase caseSearchPhase;
-  final List<EcosystemCaseSummary> caseResults;
   final EcosystemCaseSummary? selectedCase;
   final String personQuery;
   final AsyncPhase personSearchPhase;
@@ -60,7 +58,6 @@ final class CreateRequisitionState {
     RequisitionRegistrationMode? mode,
     String? cudQuery,
     AsyncPhase? caseSearchPhase,
-    List<EcosystemCaseSummary>? caseResults,
     Object? selectedCase = _sentinel,
     String? personQuery,
     AsyncPhase? personSearchPhase,
@@ -81,7 +78,6 @@ final class CreateRequisitionState {
       mode: mode ?? this.mode,
       cudQuery: cudQuery ?? this.cudQuery,
       caseSearchPhase: caseSearchPhase ?? this.caseSearchPhase,
-      caseResults: caseResults ?? this.caseResults,
       selectedCase: selectedCase == _sentinel
           ? this.selectedCase
           : selectedCase as EcosystemCaseSummary?,

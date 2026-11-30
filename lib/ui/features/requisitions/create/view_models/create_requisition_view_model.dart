@@ -40,7 +40,6 @@ class CreateRequisitionViewModel extends ChangeNotifier {
         mode: mode,
         cudQuery: '',
         caseSearchPhase: AsyncPhase.initial,
-        caseResults: const [],
         selectedCase: null,
         personQuery: '',
         personSearchPhase: AsyncPhase.initial,
@@ -62,7 +61,6 @@ class CreateRequisitionViewModel extends ChangeNotifier {
       _state.copyWith(
         cudQuery: value,
         selectedCase: null,
-        caseResults: const [],
         caseSearchPhase: AsyncPhase.initial,
         cudError: null,
         errorMessage: null,
@@ -71,19 +69,19 @@ class CreateRequisitionViewModel extends ChangeNotifier {
     );
   }
 
-  Future<void> searchCases() async {
+  Future<void> searchCaseByCud() async {
     final query = _state.cudQuery.trim();
     if (query.length < 4) return;
     final token = ++_caseSearchToken;
     _emit(_state.copyWith(caseSearchPhase: AsyncPhase.loading));
 
     try {
-      final results = await _repository.searchCasesByCud(query);
+      final caseSummary = await _repository.searchCaseByCud(query);
       if (token != _caseSearchToken) return;
       _emit(
         _state.copyWith(
-          caseResults: results,
-          caseSearchPhase: results.isEmpty
+          selectedCase: caseSummary,
+          caseSearchPhase: caseSummary == null
               ? AsyncPhase.empty
               : AsyncPhase.content,
         ),
@@ -97,19 +95,6 @@ class CreateRequisitionViewModel extends ChangeNotifier {
         ),
       );
     }
-  }
-
-  void selectCase(EcosystemCaseSummary value) {
-    _emit(
-      _state.copyWith(
-        selectedCase: value,
-        cudQuery: value.cud,
-        caseResults: const [],
-        caseSearchPhase: AsyncPhase.content,
-        cudError: null,
-        createdResult: null,
-      ),
-    );
   }
 
   void updatePersonQuery(String value) {

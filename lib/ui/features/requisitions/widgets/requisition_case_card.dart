@@ -15,11 +15,10 @@ class RequisitionCaseCard extends StatelessWidget {
     this.stageLabel,
     this.locationLabel,
     this.crimes = const [],
-    this.score,
+    this.timerTag,
     this.timerLabel,
     this.timerEndsAt,
     this.timerPaused = false,
-    this.onTap,
     this.onViewSubjects,
     this.onRemove,
     super.key,
@@ -35,20 +34,16 @@ class RequisitionCaseCard extends StatelessWidget {
   final String? stageLabel;
   final String? locationLabel;
   final List<String> crimes;
-  final int? score;
+  final String? timerTag;
   final String? timerLabel;
   final DateTime? timerEndsAt;
   final bool timerPaused;
-  final VoidCallback? onTap;
   final VoidCallback? onViewSubjects;
   final VoidCallback? onRemove;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final shape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(AppRadius.s),
-    );
     final content = Container(
       width: double.infinity,
       padding: const EdgeInsets.all(AppSpace.m),
@@ -84,7 +79,7 @@ class RequisitionCaseCard extends StatelessWidget {
                 stageLabel: stageLabel,
                 locationLabel: locationLabel,
                 crimes: crimes,
-                score: score,
+                timerTag: timerTag,
                 timerLabel: timerLabel,
                 timerEndsAt: timerEndsAt,
                 timerPaused: timerPaused,
@@ -107,18 +102,7 @@ class RequisitionCaseCard extends StatelessWidget {
     return Stack(
       clipBehavior: Clip.none,
       children: [
-        Material(
-          color: Colors.transparent,
-          shape: shape,
-          clipBehavior: Clip.antiAlias,
-          child: onTap == null
-              ? content
-              : InkWell(
-                  onTap: onTap,
-                  customBorder: shape,
-                  child: content,
-                ),
-        ),
+        content,
         if (onRemove != null)
           Positioned(
             right: -AppSpace.xs,
@@ -158,12 +142,12 @@ class _FlatCaseDetails extends StatelessWidget {
     required this.caseType,
     required this.division,
     required this.crimes,
-    required this.timerPaused,
     this.stageLabel,
     this.locationLabel,
-    this.score,
+    this.timerTag,
     this.timerLabel,
     this.timerEndsAt,
+    this.timerPaused = false,
     this.onViewSubjects,
   });
 
@@ -175,7 +159,7 @@ class _FlatCaseDetails extends StatelessWidget {
   final String? stageLabel;
   final String? locationLabel;
   final List<String> crimes;
-  final int? score;
+  final String? timerTag;
   final String? timerLabel;
   final DateTime? timerEndsAt;
   final bool timerPaused;
@@ -184,32 +168,38 @@ class _FlatCaseDetails extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final timer = _timerText(timerEndsAt, timerLabel, timerPaused);
-    final timerExpired =
-        timerEndsAt != null &&
-        timerEndsAt!.isBefore(DateTime.now()) &&
-        !timerPaused;
+    final timerText = _timerText(timerEndsAt, timerLabel, timerPaused);
+    final timerValue = [timerTag, timerText]
+        .whereType<String>()
+        .map((value) => value.trim())
+        .where((value) => value.isNotEmpty)
+        .join(' · ');
     final metadata = <_CaseMetadata>[
       _CaseMetadata(Icons.category_outlined, 'Tipo', caseType),
+      _CaseMetadata(Icons.info_outline_rounded, 'Estado', statusLabel),
       if (stageLabel?.trim().isNotEmpty == true)
         _CaseMetadata(Icons.account_tree_outlined, 'Etapa', stageLabel!),
       _CaseMetadata(Icons.apartment_rounded, 'División', division),
       if (locationLabel?.trim().isNotEmpty == true)
-        _CaseMetadata(Icons.place_outlined, 'Ubicación', locationLabel!),
+        _CaseMetadata(
+          Icons.place_outlined,
+          'Ubicación',
+          locationLabel!,
+          fullWidth: locationLabel!.length > 24,
+        ),
+      if (timerValue.isNotEmpty)
+        _CaseMetadata(
+          Icons.timer_outlined,
+          'Tiempo',
+          timerValue,
+          fullWidth: timerValue.length > 24,
+        ),
       _CaseMetadata(
         Icons.gavel_rounded,
         'Delito',
         crimes.isEmpty ? 'Sin registro' : crimes.join(', '),
+        fullWidth: true,
       ),
-      if (timer != null)
-        _CaseMetadata(
-          Icons.timer_outlined,
-          'Plazo',
-          timer,
-          color: timerExpired
-              ? theme.colorScheme.error
-              : theme.colorScheme.tertiary,
-        ),
     ];
 
     return Column(
@@ -227,21 +217,12 @@ class _FlatCaseDetails extends StatelessWidget {
                 ),
               ),
             ),
-            const SizedBox(width: AppSpace.s),
-            _StatusBadge(label: statusLabel),
+            if (onViewSubjects != null) ...[
+              const SizedBox(width: AppSpace.xs),
+              _CaseSubjectsButton(onPressed: onViewSubjects!),
+            ],
           ],
         ),
-        if (score != null || onViewSubjects != null) ...[
-          const SizedBox(height: AppSpace.xxs),
-          Row(
-            children: [
-              if (score != null) _ScoreStars(score: score!),
-              if (score != null && onViewSubjects != null) const Spacer(),
-              if (onViewSubjects != null)
-                _CaseSubjectsButton(onPressed: onViewSubjects!),
-            ],
-          ),
-        ],
         const SizedBox(height: AppSpace.s),
         LayoutBuilder(
           builder: (context, constraints) {
@@ -253,8 +234,8 @@ class _FlatCaseDetails extends StatelessWidget {
               children: metadata
                   .map(
                     (item) => SizedBox(
-                      width: itemWidth,
-                      child: _MetadataTile(metadata: item),
+                      width: item.fullWidth ? constraints.maxWidth : itemWidth,
+                      child: _CaseDetailRow(metadata: item),
                     ),
                   )
                   .toList(growable: false),
@@ -267,90 +248,51 @@ class _FlatCaseDetails extends StatelessWidget {
 }
 
 class _CaseMetadata {
-  const _CaseMetadata(this.icon, this.label, this.value, {this.color});
+  const _CaseMetadata(
+    this.icon,
+    this.label,
+    this.value, {
+    this.fullWidth = false,
+  });
 
   final IconData icon;
   final String label;
   final String value;
-  final Color? color;
+  final bool fullWidth;
 }
 
-class _MetadataTile extends StatelessWidget {
-  const _MetadataTile({required this.metadata});
+class _CaseDetailRow extends StatelessWidget {
+  const _CaseDetailRow({required this.metadata});
 
   final _CaseMetadata metadata;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final color = metadata.color ?? theme.colorScheme.primary;
-    return Container(
-      constraints: const BoxConstraints(minHeight: 46),
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpace.s,
-        vertical: AppSpace.xs,
-      ),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: .07),
-        borderRadius: BorderRadius.circular(AppRadius.s),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(metadata.icon, size: AppSize.iconS, color: color),
-          const SizedBox(width: AppSpace.xs),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+    final primary = theme.colorScheme.primary;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(metadata.icon, size: AppSize.iconS, color: primary),
+        const SizedBox(width: AppSpace.xs),
+        Expanded(
+          child: RichText(
+            text: TextSpan(
+              style: theme.textTheme.bodySmall,
               children: [
-                Text(
-                  metadata.label.toUpperCase(),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: color,
-                    fontWeight: FontWeight.w700,
+                TextSpan(
+                  text: '${metadata.label}: ',
+                  style: TextStyle(
+                    color: primary,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
-                Text(
-                  metadata.value,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodySmall,
-                ),
+                TextSpan(text: metadata.value),
               ],
             ),
           ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ScoreStars extends StatelessWidget {
-  const _ScoreStars({required this.score});
-
-  final int score;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final filledStars = (score.clamp(0, 100) / 20).round();
-    return Tooltip(
-      message: 'Puntaje $score/100',
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: List<Widget>.generate(
-          5,
-          (index) => Icon(
-            index < filledStars
-                ? Icons.star_rounded
-                : Icons.star_border_rounded,
-            size: AppSize.iconS,
-            color: theme.colorScheme.tertiary,
-          ),
         ),
-      ),
+      ],
     );
   }
 }
@@ -389,7 +331,7 @@ class _StatusBadge extends StatelessWidget {
 }
 
 String? _timerText(DateTime? endsAt, String? fallback, bool paused) {
-  if (paused) return 'Plazo suspendido';
+  if (paused) return 'Suspendido';
   if (endsAt == null) return fallback;
 
   final now = DateTime.now();
@@ -399,9 +341,7 @@ String? _timerText(DateTime? endsAt, String? fallback, bool paused) {
   final days = endDate.difference(today).inDays;
   if (days < 0) {
     final elapsedDays = days.abs();
-    return elapsedDays == 0
-        ? 'Expirado hoy'
-        : 'Expirado hace $elapsedDays ${elapsedDays == 1 ? 'día' : 'días'}';
+    return 'Expirado hace $elapsedDays ${elapsedDays == 1 ? 'día' : 'días'}';
   }
   if (days == 0) return end.isBefore(now) ? 'Expirado hoy' : 'Vence hoy';
   return 'Vence en $days ${days == 1 ? 'día' : 'días'}';

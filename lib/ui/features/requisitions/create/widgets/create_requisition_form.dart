@@ -8,9 +8,9 @@ import 'package:file_cast/ui/features/requisitions/create/widgets/requisition_lo
 import 'package:file_cast/ui/features/requisitions/widgets/case_subjects_sheet.dart';
 import 'package:file_cast/ui/features/requisitions/widgets/requisition_case_card.dart';
 import 'package:file_cast/ui/features/requisitions/widgets/requisition_person_selection_card.dart';
+import 'package:file_cast/ui/features/requisitions/widgets/requisition_search_input.dart';
 import 'package:file_cast/ui/features/requisitions/widgets/requisition_section_card.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:intl/intl.dart';
 
@@ -66,15 +66,8 @@ class _CreateRequisitionFormState extends State<CreateRequisitionForm> {
   }
 
   Future<void> _searchCud() async {
-    if (!_cudFocusNode.hasFocus) {
-      _cudFocusNode.requestFocus();
-      await Future<void>.delayed(Duration.zero);
-    }
-    await SystemChannels.textInput.invokeMethod<void>('TextInput.hide');
-    await widget.viewModel.searchCases();
-    if (mounted) {
-      await SystemChannels.textInput.invokeMethod<void>('TextInput.hide');
-    }
+    _cudFocusNode.unfocus();
+    await widget.viewModel.searchCaseByCud();
   }
 
   @override
@@ -102,7 +95,6 @@ class _CreateRequisitionFormState extends State<CreateRequisitionForm> {
                   controller: _cudController,
                   onQueryChanged: widget.viewModel.updateCudQuery,
                   onSearch: _searchCud,
-                  onSelected: widget.viewModel.selectCase,
                 )
               else
                 _PersonLookupSection(
@@ -355,35 +347,6 @@ class _ModeItem extends StatelessWidget {
   }
 }
 
-class _CaseSuggestionCard extends StatelessWidget {
-  const _CaseSuggestionCard({
-    required this.caseSummary,
-    required this.onTap,
-  });
-
-  final EcosystemCaseSummary caseSummary;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return RequisitionCaseCard(
-      cud: caseSummary.cud,
-      caseType: caseSummary.type,
-      division: caseSummary.division,
-      statusLabel: caseSummary.status,
-      flatStyle: true,
-      stageLabel: caseSummary.stage,
-      locationLabel: caseSummary.location,
-      crimes: caseSummary.crimes,
-      score: caseSummary.score,
-      timerLabel: caseSummary.timerLabel,
-      timerEndsAt: caseSummary.timerEndsAt,
-      timerPaused: caseSummary.timerPaused,
-      onTap: onTap,
-    );
-  }
-}
-
 class _ExistingCudSection extends StatelessWidget {
   const _ExistingCudSection({
     required this.state,
@@ -391,7 +354,6 @@ class _ExistingCudSection extends StatelessWidget {
     required this.controller,
     required this.onQueryChanged,
     required this.onSearch,
-    required this.onSelected,
   });
 
   final CreateRequisitionState state;
@@ -399,112 +361,43 @@ class _ExistingCudSection extends StatelessWidget {
   final TextEditingController controller;
   final ValueChanged<String> onQueryChanged;
   final VoidCallback onSearch;
-  final ValueChanged<EcosystemCaseSummary> onSelected;
 
   @override
   Widget build(BuildContext context) {
-    final viewportHeight = MediaQuery.sizeOf(context).height;
-    final maxSuggestionsHeight = viewportHeight < 480
-        ? 200.0
-        : viewportHeight < 680
-        ? 300.0
-        : 420.0;
+    final canSearch =
+        state.selectedCase == null &&
+        state.cudQuery.trim().length >= 4 &&
+        state.caseSearchPhase != AsyncPhase.loading;
     return RequisitionSectionCard(
       icon: Icons.folder_rounded,
       title: 'Casos del ecosistema',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const _RequiredLabel(label: 'Numero de CUD'),
+          const _RequiredLabel(label: 'Número de CUD'),
           const SizedBox(height: AppSpace.s),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final compact = constraints.maxWidth < 420;
-              final canSearch =
-                  state.selectedCase == null &&
-                  state.cudQuery.trim().length >= 4 &&
-                  state.caseSearchPhase != AsyncPhase.loading;
-              final field = Expanded(
-                child: TextField(
-                  controller: controller,
-                  focusNode: focusNode,
-                  onChanged: onQueryChanged,
-                  textInputAction: TextInputAction.search,
-                  style: Theme.of(context).textTheme.bodyLarge,
-                  onSubmitted: (_) {
-                    if (canSearch) onSearch();
-                  },
-                  decoration: InputDecoration(
-                    labelText: 'Buscar por Nro de caso, caratula o imputado...',
-                    labelStyle: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                      color: Theme.of(
-                        context,
-                      ).colorScheme.primary.withValues(alpha: .5),
-                      height: 1,
-                    ),
-                    prefixIcon: const AppFormInputIcon(
-                      asset: 'assets/images/icons/search.svg',
-                    ),
-                    errorText: state.cudError,
-                  ),
-                ),
-              );
-              final searchButton = compact
-                  ? IconButton.filledTonal(
-                      tooltip: 'Buscar CUD',
-                      onPressed: canSearch ? onSearch : null,
-                      icon: const Icon(Icons.search_rounded),
-                    )
-                  : FilledButton.icon(
-                      onPressed: canSearch ? onSearch : null,
-                      icon: const Icon(Icons.search_rounded),
-                      label: const Text('Buscar'),
-                    );
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  field,
-                  const SizedBox(width: AppSpace.s),
-                  searchButton,
-                ],
-              );
-            },
-          ),
-          ListenableBuilder(
-            listenable: focusNode,
-            builder: (context, _) {
-              if (!focusNode.hasFocus ||
-                  state.selectedCase != null ||
-                  state.caseResults.isEmpty) {
-                return const SizedBox.shrink();
-              }
-              return Padding(
-                padding: const EdgeInsets.only(top: AppSpace.xs),
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(maxHeight: maxSuggestionsHeight),
-                  child: ListView.separated(
-                    shrinkWrap: true,
-                    itemCount: state.caseResults.length,
-                    separatorBuilder: (_, _) =>
-                        const SizedBox(height: AppSpace.xs),
-                    itemBuilder: (context, index) {
-                      final item = state.caseResults[index];
-                      return _CaseSuggestionCard(
-                        caseSummary: item,
-                        onTap: () {
-                          focusNode.unfocus();
-                          onSelected(item);
-                        },
-                      );
-                    },
-                  ),
-                ),
-              );
-            },
-          ),
-          if (state.selectedCase == null &&
-              state.caseSearchPhase == AsyncPhase.loading)
-            const LinearProgressIndicator(),
+          if (state.selectedCase == null)
+            RequisitionSearchInput(
+              controller: controller,
+              focusNode: focusNode,
+              labelText: 'Ingresa el CUD exacto',
+              prefixIconAsset: 'assets/images/icons/search.svg',
+              tooltip: 'Buscar caso por CUD',
+              canSearch: canSearch,
+              onChanged: onQueryChanged,
+              onSearch: onSearch,
+              errorText: state.cudError,
+            ),
+          if (state.caseSearchPhase == AsyncPhase.loading)
+            const Padding(
+              padding: EdgeInsets.only(top: AppSpace.s),
+              child: LinearProgressIndicator(),
+            ),
+          if (state.caseSearchPhase == AsyncPhase.empty)
+            const Padding(
+              padding: EdgeInsets.only(top: AppSpace.s),
+              child: _MutedHelp(text: 'No se encontró un caso con ese CUD.'),
+            ),
           if (state.selectedCase != null) ...[
             const SizedBox(height: AppSpace.m),
             _SelectedCaseCard(
@@ -515,11 +408,13 @@ class _ExistingCudSection extends StatelessWidget {
               },
             ),
           ],
-          const SizedBox(height: AppSpace.s),
-          const _MutedHelp(
-            text:
-                'Ingresa el CUD y presiona Buscar. Luego selecciona el caso para continuar.',
-          ),
+          if (state.selectedCase == null) ...[
+            const SizedBox(height: AppSpace.s),
+            const _MutedHelp(
+              text:
+                  'Ingresa el CUD y pulsa el icono de búsqueda para ver el caso.',
+            ),
+          ],
         ],
       ),
     );
@@ -552,59 +447,19 @@ class _PersonLookupSection extends StatelessWidget {
           const _RequiredLabel(label: 'Carnet de identidad'),
           const SizedBox(height: AppSpace.s),
           if (state.selectedPerson == null)
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final compact = constraints.maxWidth < 420;
-                final canSearch =
-                    state.personQuery.trim().length >= 4 &&
-                    state.personSearchPhase != AsyncPhase.loading;
-                final field = Expanded(
-                  child: TextField(
-                    controller: controller,
-                    focusNode: focusNode,
-                    keyboardType: TextInputType.text,
-                    textInputAction: TextInputAction.search,
-                    onChanged: onQueryChanged,
-                    onSubmitted: (_) {
-                      if (canSearch) onSearch();
-                    },
-                    style: Theme.of(context).textTheme.bodyLarge,
-                    decoration: InputDecoration(
-                      labelText: 'Buscar por CI',
-                      labelStyle: Theme.of(context).textTheme.bodyLarge
-                          ?.copyWith(
-                            color: Theme.of(
-                              context,
-                            ).colorScheme.primary.withValues(alpha: .5),
-                            height: 1,
-                          ),
-                      prefixIcon: const AppFormInputIcon(
-                        asset: 'assets/images/icons/cardEmployee.svg',
-                      ),
-                      errorText: state.personError,
-                    ),
-                  ),
-                );
-                final searchButton = compact
-                    ? IconButton.filledTonal(
-                        tooltip: 'Buscar persona',
-                        onPressed: canSearch ? onSearch : null,
-                        icon: const Icon(Icons.search_rounded),
-                      )
-                    : FilledButton.icon(
-                        onPressed: canSearch ? onSearch : null,
-                        icon: const Icon(Icons.search_rounded),
-                        label: const Text('Buscar'),
-                      );
-                return Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    field,
-                    const SizedBox(width: AppSpace.s),
-                    searchButton,
-                  ],
-                );
-              },
+            RequisitionSearchInput(
+              controller: controller,
+              focusNode: focusNode,
+              labelText: 'Buscar por CI',
+              prefixIconAsset: 'assets/images/icons/cardEmployee.svg',
+              tooltip: 'Buscar persona',
+              canSearch:
+                  state.personQuery.trim().length >= 4 &&
+                  state.personSearchPhase != AsyncPhase.loading,
+              onChanged: onQueryChanged,
+              onSearch: onSearch,
+              errorText: state.personError,
+              keyboardType: TextInputType.text,
             ),
           if (state.personSearchPhase == AsyncPhase.loading)
             const Padding(
@@ -626,11 +481,13 @@ class _PersonLookupSection extends StatelessWidget {
               },
             ),
           ],
-          const SizedBox(height: AppSpace.s),
-          const _MutedHelp(
-            text:
-                'Ingresa el CI y presiona Buscar. Puedes reemplazar la persona con la X antes de guardar.',
-          ),
+          if (state.selectedPerson == null) ...[
+            const SizedBox(height: AppSpace.s),
+            const _MutedHelp(
+              text:
+                  'Ingresa el CI y pulsa el icono de búsqueda. Puedes cambiar la persona con la X.',
+            ),
+          ],
         ],
       ),
     );
@@ -939,7 +796,7 @@ class _CasePenalCard extends StatelessWidget {
       stageLabel: caseSummary.stage,
       locationLabel: caseSummary.location,
       crimes: caseSummary.crimes,
-      score: caseSummary.score,
+      timerTag: caseSummary.timerTag,
       timerLabel: caseSummary.timerLabel,
       timerEndsAt: caseSummary.timerEndsAt,
       timerPaused: caseSummary.timerPaused,

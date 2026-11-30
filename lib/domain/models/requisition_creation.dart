@@ -42,7 +42,7 @@ final class EcosystemCaseSummary {
     this.crimes = const [],
     this.stage,
     this.location,
-    this.score,
+    this.timerTag,
     this.timerLabel,
     this.timerEndsAt,
     this.timerPaused = false,
@@ -59,7 +59,7 @@ final class EcosystemCaseSummary {
   final List<String> crimes;
   final String? stage;
   final String? location;
-  final int? score;
+  final String? timerTag;
   final String? timerLabel;
   final DateTime? timerEndsAt;
   final bool timerPaused;

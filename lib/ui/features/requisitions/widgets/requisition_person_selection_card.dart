@@ -38,11 +38,6 @@ class RequisitionPersonSelectionCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: selectionStyle ? theme.scaffoldBackgroundColor : theme.cardColor,
         borderRadius: BorderRadius.circular(AppRadius.s),
-        border: selectionStyle
-            ? Border.all(
-                color: theme.colorScheme.outline.withValues(alpha: .24),
-              )
-            : null,
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: .05),

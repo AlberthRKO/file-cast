@@ -13,7 +13,7 @@ final class EcosystemCaseDto {
     required this.crimes,
     required this.stage,
     required this.location,
-    required this.score,
+    required this.timerTag,
     required this.timerLabel,
     required this.timerEndsAt,
     required this.timerPaused,
@@ -38,7 +38,6 @@ final class EcosystemCaseDto {
           primaryDivision,
     );
     final timer = _asMap(json['temporizador'] ?? json['timer']);
-    final scoreData = _asMap(json['puntuacion'] ?? json['score']);
     final crimes =
         _asList(
               json['deliCasoDelito'] ?? json['crimes'] ?? json['delitos'],
@@ -72,7 +71,7 @@ final class EcosystemCaseDto {
           _nestedName(json['etapa']),
       location: _locationLabel(caseDivision, json),
       crimes: crimes,
-      score: scoreData['total'] == null ? null : _asInt(scoreData['total']),
+      timerTag: _asString(timer['tag']),
       timerLabel: _asString(timer['labelTiempo'] ?? timer['label']),
       timerEndsAt: DateTime.tryParse(
         _asString(timer['end'] ?? timer['endsAt']) ?? '',
@@ -101,7 +100,7 @@ final class EcosystemCaseDto {
   final List<String> crimes;
   final String? stage;
   final String? location;
-  final int? score;
+  final String? timerTag;
   final String? timerLabel;
   final DateTime? timerEndsAt;
   final bool timerPaused;
@@ -119,7 +118,7 @@ final class EcosystemCaseDto {
       crimes: crimes,
       stage: stage,
       location: location,
-      score: score,
+      timerTag: timerTag,
       timerLabel: timerLabel,
       timerEndsAt: timerEndsAt,
       timerPaused: timerPaused,

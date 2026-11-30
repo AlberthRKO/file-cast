@@ -1,0 +1,75 @@
+import 'package:file_cast/ui/core/theme/layout_tokens.dart';
+import 'package:file_cast/ui/core/widgets/app_form_input_icon.dart';
+import 'package:flutter/material.dart';
+
+/// Campo de búsqueda usado por los formularios de requisas.
+class RequisitionSearchInput extends StatelessWidget {
+  const RequisitionSearchInput({
+    required this.controller,
+    required this.focusNode,
+    required this.labelText,
+    required this.prefixIconAsset,
+    required this.tooltip,
+    required this.canSearch,
+    required this.onChanged,
+    required this.onSearch,
+    this.errorText,
+    this.keyboardType,
+    super.key,
+  });
+
+  final TextEditingController controller;
+  final FocusNode focusNode;
+  final String labelText;
+  final String prefixIconAsset;
+  final String tooltip;
+  final bool canSearch;
+  final ValueChanged<String> onChanged;
+  final VoidCallback onSearch;
+  final String? errorText;
+  final TextInputType? keyboardType;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+
+    return TextField(
+      controller: controller,
+      focusNode: focusNode,
+      keyboardType: keyboardType,
+      onChanged: onChanged,
+      textInputAction: TextInputAction.search,
+      onSubmitted: (_) {
+        if (canSearch) onSearch();
+      },
+      style: theme.textTheme.bodyLarge,
+      decoration: InputDecoration(
+        labelText: labelText,
+        labelStyle: theme.textTheme.bodyLarge?.copyWith(
+          color: scheme.primary.withValues(alpha: .5),
+          height: 1,
+        ),
+        prefixIcon: AppFormInputIcon(asset: prefixIconAsset),
+        errorText: errorText,
+        suffixIcon: IconButton.filled(
+          tooltip: tooltip,
+          onPressed: canSearch ? onSearch : null,
+          style: IconButton.styleFrom(
+            backgroundColor: scheme.primary,
+            foregroundColor: scheme.onPrimary,
+            disabledBackgroundColor: scheme.onSurface.withValues(alpha: .12),
+            disabledForegroundColor: scheme.onSurface.withValues(alpha: .38),
+            minimumSize: const Size.square(AppSize.minTouchTarget),
+            maximumSize: const Size.square(AppSize.minTouchTarget),
+            padding: EdgeInsets.zero,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(AppRadius.s),
+            ),
+          ),
+          icon: const Icon(Icons.search_rounded),
+        ),
+      ),
+    );
+  }
+}

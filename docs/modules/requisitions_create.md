@@ -36,7 +36,7 @@ lib/ui/features/requisitions/create/
     └── requisition_location_map.dart
 ```
 
-La búsqueda CUD presenta resultados en una lista dentro del formulario y evita el overlay de `searchfield`, que podía intentar retirar una entrada dos veces al perder el foco. Las tarjetas muestran CUD, puntaje, tipo, estado, etapa, división, ubicación, delito y plazo; no exponen los nombres de sujetos ni funcionarios. La selección conserva el mismo resumen, usa el color de fondo del scaffold y no dibuja borde. La selección de persona muestra el nombre en mayúsculas.
+La búsqueda por CUD exacto usa el icono en el extremo derecho del campo. La respuesta trae un solo caso y el formulario muestra directamente su tarjeta. La tarjeta muestra CUD, tipo, estado, etapa, división, ubicación, delito y el tag de tiempo; no expone los nombres de sujetos ni funcionarios. Los detalles usan filas con icono, referencia y valor, el delito ocupa el ancho completo y la puntuación no se muestra. La selección usa el color de fondo del scaffold y no dibuja borde. La selección de persona muestra el nombre en mayúsculas.
 
 El mapa usa `flutter_map` con `latlong2` dentro de Datos del procedimiento. Inicia en `-19.0477918,-65.2597374`, conserva el pin fijo al centro y actualiza las coordenadas al desplazar el mapa. Los controles permiten acercar, alejar, alternar mapa satelital y solicitar/reenfocar la ubicación actual. La ubicación GPS y su marcador pulsante aparecen tras conceder el permiso. Latitud, longitud y referencia/dirección permanecen editables en el formulario.
 
@@ -46,8 +46,8 @@ La lista mantiene el launcher visual del FAB porque pertenece a `requisitions/li
 
 1. El FAB o la acción amplia abre directamente el bottom sheet, sin preseleccionar visualmente una modalidad.
 2. El operador elige `CUD existente` o `Sin CUD - Registrar persona`; la opción activa muestra un check.
-3. Al seleccionar un resultado, el campo de búsqueda se reemplaza por su tarjeta resumen y permite cambiar la selección.
-4. En modo CUD, el ViewModel busca contra `POST /api/v1/file-cast/casos/list` con el payload acordado.
+3. Al buscar un CUD exacto, el caso se muestra directamente en la tarjeta y permite cambiar la selección.
+4. En modo CUD, el ViewModel busca contra `POST /api/v1/file-cast/casos/por-cud` con `{ "cud": "..." }`.
 5. En modo persona, el ViewModel busca contra `POST /api/v1/file-cast/persona/buscar` por CI.
 6. El operador confirma fecha/hora, referencia/dirección y ubicación desde el formulario, sin abrir un modal de captura.
 7. `createDraft` envía la requisa al endpoint remoto, emite el `requisitionId` devuelto por el backend, cierra el sheet una sola vez y abre el detalle de la requisa.
@@ -55,9 +55,9 @@ La lista mantiene el launcher visual del FAB porque pertenece a `requisitions/li
 ## Reglas de arquitectura
 
 - La View renderiza estado y emite intenciones.
-- El ViewModel valida campos, controla busquedas con debounce y expone un snapshot inmutable.
-- La búsqueda se confirma con el botón o la acción del teclado; las sugerencias CUD aparecen inline mientras el campo conserva el foco y una lista acotada permite desplazarlas.
-- La tarjeta seleccionada reemplaza las sugerencias hasta que se use su botón `X`.
+- El ViewModel valida campos, controla la búsqueda explícita por CUD y expone un snapshot inmutable.
+- La búsqueda se confirma con el icono dentro del campo o la acción del teclado; el resultado único se presenta directamente.
+- La tarjeta seleccionada permanece hasta que se use su botón `X`.
 - El repositorio crea los modelos de dominio y contiene el fallback de laboratorio.
 - El servicio es el unico que conoce los endpoints HTTP.
 - La navegacion se mantiene en `go_router`; el ViewModel no usa `BuildContext`.
