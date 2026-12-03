@@ -22,6 +22,7 @@ abstract final class AppRoutePath {
   static const fileTransfer =
       '/requisitions/:requisitionId/acquisitions/:sessionId/transfer';
   static const offline = '/offline';
+  static const accessDenied = '/access-denied';
   static const acquisitionConnect =
       '/requisitions/:requisitionId/acquisitions/:sessionId/connect';
   static const mirror =

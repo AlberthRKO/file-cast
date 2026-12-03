@@ -1,5 +1,8 @@
 import 'package:file_cast/domain/models/acquisition.dart';
 import 'package:file_cast/domain/repositories/acquisition_repository.dart';
+import 'package:file_cast/domain/policies/inspector_authorization_policy.dart';
+import 'package:file_cast/domain/repositories/requisition_detail_repository.dart';
+import 'package:file_cast/ui/features/auth/session/auth_session_controller.dart';
 import 'package:file_cast/ui/core/adaptive/constrained_content.dart';
 import 'package:file_cast/ui/core/navigation/app_route.dart';
 import 'package:file_cast/ui/core/navigation/route_args/mirror_route_args.dart';
@@ -26,6 +29,11 @@ class UsbDeviceListRoute extends StatelessWidget {
   Widget build(BuildContext context) => ChangeNotifierProvider(
     create: (context) => AcquisitionConnectViewModel(
       repository: context.read<AcquisitionRepository>(),
+      detailRepository: context.read<RequisitionDetailRepository>(),
+      authorization: InspectorAuthorizationPolicy.fromUser(
+        context.read<AuthSessionController>().user,
+      ),
+      actorId: context.read<AuthSessionController>().user?.id?.toString(),
       requisitionId: requisitionId,
       sessionId: sessionId,
       destination: destination,

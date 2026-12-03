@@ -25,7 +25,8 @@ class ParticipantsSheet extends StatelessWidget {
   participantName;
   final String? currentActorId;
   final bool canManageRoles;
-  final bool canRevokeAccess;
+  final bool Function(RequisitionParticipantSummary participant)
+  canRevokeAccess;
   final Set<String> changingActorIds;
   final Map<String, String> roleErrors;
   final Future<void> Function(
@@ -88,7 +89,7 @@ class ParticipantsSheet extends StatelessWidget {
                       name: participantName(participant),
                       currentActorId: currentActorId,
                       canManageRoles: canManageRoles,
-                      canRevokeAccess: canRevokeAccess,
+                      canRevokeAccess: canRevokeAccess(participant),
                       isChanging: changingActorIds.contains(
                         participant.actorId,
                       ),

@@ -113,7 +113,7 @@ class LocalEvidenceDatabaseService {
       return await openDatabase(
         path,
         password: key,
-        version: 12,
+        version: 13,
         onCreate: (db, _) async {
           await db.execute('''
             CREATE TABLE evidencias_locales (
@@ -174,6 +174,7 @@ class LocalEvidenceDatabaseService {
             )
           ''');
           await _createOfflineTables(db);
+          await _createAccessDenialsTable(db);
           await _createImageThumbnailCache(db);
           await _createVideoThumbnailCache(db);
         },
@@ -256,6 +257,7 @@ class LocalEvidenceDatabaseService {
               definition: 'TEXT',
             );
           }
+          if (oldVersion < 13) await _createAccessDenialsTable(db);
         },
       );
     } on Object catch (error, stackTrace) {
@@ -319,6 +321,17 @@ class LocalEvidenceDatabaseService {
     await db.execute('''
       CREATE INDEX IF NOT EXISTS local_sessions_requisition_idx
       ON local_acquisition_sessions(account_id, requisition_id, status)
+    ''');
+  }
+
+  Future<void> _createAccessDenialsTable(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS requisition_access_denials (
+        account_id TEXT NOT NULL,
+        requisition_id TEXT NOT NULL,
+        denied_at TEXT NOT NULL,
+        PRIMARY KEY (account_id, requisition_id)
+      )
     ''');
   }
 
@@ -560,6 +573,59 @@ class LocalEvidenceDatabaseService {
     return rows
         .map(LocalRequisitionCacheRecord.fromMap)
         .toList(growable: false);
+  }
+
+  Future<void> markRequisitionAccessDenied(String requisitionId) async {
+    final accountId = await _requiredAccountId();
+    final db = await database;
+    await db.insert(
+      'requisition_access_denials',
+      {
+        'account_id': accountId,
+        'requisition_id': requisitionId,
+        'denied_at': DateTime.now().toUtc().toIso8601String(),
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+    await removeRequisitionCache(requisitionId);
+  }
+
+  Future<void> clearRequisitionAccessDenied(String requisitionId) async {
+    final accountId = await _requiredAccountId();
+    final db = await database;
+    await db.delete(
+      'requisition_access_denials',
+      where: 'account_id = ? AND requisition_id = ?',
+      whereArgs: [accountId, requisitionId],
+    );
+  }
+
+  Future<bool> isRequisitionAccessDenied(String requisitionId) async {
+    final accountId = await _requiredAccountId();
+    final db = await database;
+    final rows = await db.query(
+      'requisition_access_denials',
+      columns: ['requisition_id'],
+      where: 'account_id = ? AND requisition_id = ?',
+      whereArgs: [accountId, requisitionId],
+      limit: 1,
+    );
+    return rows.isNotEmpty;
+  }
+
+  Future<Set<String>> deniedRequisitionIds() async {
+    final accountId = await _requiredAccountId();
+    final db = await database;
+    final rows = await db.query(
+      'requisition_access_denials',
+      columns: ['requisition_id'],
+      where: 'account_id = ?',
+      whereArgs: [accountId],
+    );
+    return rows
+        .map((row) => row['requisition_id']?.toString() ?? '')
+        .where((id) => id.isNotEmpty)
+        .toSet();
   }
 
   Future<void> removeRequisitionCache(String requisitionId) async {

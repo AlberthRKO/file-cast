@@ -9,6 +9,7 @@ import 'package:file_cast/data/services/evidence_background_sync_service.dart';
 import 'package:file_cast/data/services/evidence_crypto_service.dart';
 import 'package:file_cast/data/services/evidence_key_exchange_service.dart';
 import 'package:file_cast/data/services/local_evidence_database_service.dart';
+import 'package:file_cast/data/services/remote_request_exception.dart';
 import 'package:file_cast/domain/models/evidence_upload_progress.dart';
 import 'package:file_cast/domain/repositories/connectivity_repository.dart';
 import 'package:http/http.dart' as http;
@@ -52,9 +53,58 @@ class EvidenceSyncService {
   final Set<String> _cancelledRequisitions = <String>{};
   Future<int>? _activeRun;
   bool _runAgainWhenIdle = false;
+  bool _canUploadEvidence = false;
+  bool _authorizationAuthenticated = false;
 
   Stream<String> get changes => _changesController.stream;
   Stream<EvidenceUploadProgress> get progress => _progressController.stream;
+
+  void updateAuthorization({
+    required bool isAuthenticated,
+    required bool canUploadEvidence,
+  }) {
+    if (!isAuthenticated) {
+      final wasAllowed = _canUploadEvidence;
+      _authorizationAuthenticated = false;
+      _canUploadEvidence = false;
+      if (wasAllowed) {
+        _runAgainWhenIdle = false;
+        unawaited(_pauseAllPendingUploads());
+        unawaited(_backgroundScheduler?.cancelUpload() ?? Future<void>.value());
+      }
+      return;
+    }
+    final wasAuthenticated = _authorizationAuthenticated;
+    _authorizationAuthenticated = true;
+    if (_canUploadEvidence == canUploadEvidence) {
+      if (!canUploadEvidence && !wasAuthenticated) {
+        _runAgainWhenIdle = false;
+        unawaited(_pauseAllPendingUploads());
+        unawaited(_backgroundScheduler?.cancelUpload() ?? Future<void>.value());
+      }
+      return;
+    }
+    _canUploadEvidence = canUploadEvidence;
+    if (canUploadEvidence) {
+      unawaited(_scheduleAndTriggerInitialSync());
+      return;
+    }
+    _runAgainWhenIdle = false;
+    unawaited(_pauseAllPendingUploads());
+    unawaited(_backgroundScheduler?.cancelUpload() ?? Future<void>.value());
+  }
+
+  Future<void> _pauseAllPendingUploads() async {
+    try {
+      final pending = await _database.pending(limit: 100000);
+      for (final requisitionId
+          in pending.map((item) => item.requisitionId).toSet()) {
+        await _database.pausePendingForRequisition(requisitionId);
+      }
+    } on Object {
+      // Los guards del backend siguen autorizando cada petición.
+    }
+  }
 
   void start() {
     _reachabilitySubscription ??= _institutionalConnectivity?.changes.listen((
@@ -80,6 +130,7 @@ class EvidenceSyncService {
   /// Registra el trabajo persistente después de crear una evidencia. El
   /// registro es idempotente y `keep` evita duplicar workers para la outbox.
   Future<void> scheduleBackgroundSync() async {
+    if (!_authorizationAuthenticated || !_canUploadEvidence) return;
     try {
       if ((await _database.pending(limit: 1, automaticOnly: true)).isEmpty) {
         await _notifications?.cancelJobId('UPLOAD');
@@ -93,6 +144,7 @@ class EvidenceSyncService {
   }
 
   Future<void> _triggerSync() async {
+    if (!_authorizationAuthenticated || !_canUploadEvidence) return;
     try {
       final institutionalConnectivity = _institutionalConnectivity;
       if (institutionalConnectivity != null &&
@@ -144,6 +196,9 @@ class EvidenceSyncService {
     String? requisitionId,
     String? evidenceId,
   }) {
+    if (!_authorizationAuthenticated || !_canUploadEvidence) {
+      return Future<int>.value(0);
+    }
     final activeRun = _activeRun;
     if (activeRun != null) {
       // La sincronización inicial puede estar consultando la outbox mientras
@@ -431,6 +486,12 @@ class EvidenceSyncService {
     final errors = <String, String>{};
     var synchronized = 0;
     for (final evidence in pending) {
+      if (!_authorizationAuthenticated ||
+          !_canUploadEvidence ||
+          await _database.isRequisitionAccessDenied(evidence.requisitionId)) {
+        await _database.pausePendingForRequisition(evidence.requisitionId);
+        continue;
+      }
       if (_cancelledRequisitions.contains(evidence.requisitionId)) {
         await _database.pausePendingForRequisition(evidence.requisitionId);
         continue;
@@ -475,6 +536,22 @@ class EvidenceSyncService {
       } catch (error) {
         if (_cancelledRequisitions.contains(evidence.requisitionId)) {
           await _database.pausePendingForRequisition(evidence.requisitionId);
+          continue;
+        }
+        if (error is RemoteRequestException &&
+            (error.statusCode == 403 || error.statusCode == 404)) {
+          await _database.markError(
+            evidence.id,
+            error.message,
+            retryable: false,
+          );
+          await _database.pausePendingForRequisition(evidence.requisitionId);
+          errors[evidence.requisitionId] = error.message;
+          failed.update(
+            evidence.requisitionId,
+            (value) => value + 1,
+            ifAbsent: () => 1,
+          );
           continue;
         }
         final message = _safeMessage(error);
@@ -651,8 +728,9 @@ class EvidenceSyncService {
       onSucces: (body) => body,
     );
     final intentBody = switch (intent) {
-      Left(leftValue: final error) => throw StateError(
-        error.message ?? 'No se pudo registrar la evidencia.',
+      Left(leftValue: final error) => throw RemoteRequestException(
+        message: error.message ?? 'No se pudo registrar la evidencia.',
+        statusCode: error.status,
       ),
       Right(rightValue: final body) => body,
       Either() => throw StateError(
@@ -680,8 +758,9 @@ class EvidenceSyncService {
       onSuccess: (body) => body,
     );
     final uploadBody = switch (upload) {
-      Left(leftValue: final error) => throw StateError(
-        error.message ?? 'No se pudo subir la evidencia.',
+      Left(leftValue: final error) => throw RemoteRequestException(
+        message: error.message ?? 'No se pudo subir la evidencia.',
+        statusCode: error.status,
       ),
       Right(rightValue: final body) => body,
       Either() => throw StateError(

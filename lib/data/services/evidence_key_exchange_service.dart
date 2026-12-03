@@ -2,6 +2,7 @@ import 'package:file_cast/core/errors/either.dart';
 import 'package:file_cast/core/network/http.dart';
 import 'package:file_cast/data/models/error_model.dart';
 import 'package:file_cast/data/services/evidence_crypto_service.dart';
+import 'package:file_cast/data/services/remote_request_exception.dart';
 
 /// Registra la clave pública del dispositivo y prepara una única clave
 /// simétrica por requisa. Cada evidencia solo envuelve su DEK con esa clave,
@@ -16,6 +17,7 @@ class EvidenceKeyExchangeService {
   final Http _http;
   final EvidenceCryptoService _crypto;
   final Set<String> _registeredForRequisitions = <String>{};
+  final Set<String> _requisitionsWithoutPersistentKeyCache = <String>{};
   final Map<String, RequisitionKeyEnvelope> _keysByRequisition =
       <String, RequisitionKeyEnvelope>{};
   final Map<String, Future<RequisitionKeyEnvelope>> _keyRequests =
@@ -23,52 +25,104 @@ class EvidenceKeyExchangeService {
 
   Future<String> get deviceId => _crypto.encryptionDeviceId;
 
-  Future<void> ensureRegistered(String requisitionId) async {
-    if (_registeredForRequisitions.contains(requisitionId)) return;
+  Future<void> setPersistentKeyCacheAllowed(
+    String requisitionId,
+    bool allowed,
+  ) async {
+    final cacheKey = await _cacheKey(requisitionId);
+    if (allowed) {
+      _requisitionsWithoutPersistentKeyCache.remove(cacheKey);
+      return;
+    }
+    _requisitionsWithoutPersistentKeyCache.add(cacheKey);
+    _keysByRequisition.remove(cacheKey);
+    _registeredForRequisitions.remove(cacheKey);
+    await _crypto.forgetRequisitionKey(requisitionId);
+  }
+
+  Future<void> forgetRequisition(String requisitionId) async {
+    final suffix = ':$requisitionId';
+    _keysByRequisition.removeWhere((key, _) => key.endsWith(suffix));
+    _keyRequests.removeWhere((key, _) => key.endsWith(suffix));
+    _registeredForRequisitions.removeWhere((key) => key.endsWith(suffix));
+    _requisitionsWithoutPersistentKeyCache.add(await _cacheKey(requisitionId));
+    await _crypto.forgetRequisitionKey(requisitionId);
+  }
+
+  Future<void> ensureRegistered(
+    String requisitionId, {
+    String? administrativeReason,
+  }) async {
+    final cacheKey = await _cacheKey(requisitionId);
+    if (_registeredForRequisitions.contains(cacheKey)) return;
     final deviceId = await _crypto.encryptionDeviceId;
     final result = await _http.request<dynamic>(
       '/api/v1/requisitions/$requisitionId/encryption/devices',
       method: HttpMethod.post,
-      headers: {'Idempotency-Key': deviceId},
       body: {
         'deviceId': deviceId,
         'platform': 'FLUTTER',
         'encryptionPublicKey': await _crypto.encryptionPublicKey(),
         'encryptionKeyAlgorithm': EvidenceCryptoService.deviceKeyAlgorithm,
         'encryptionKeyVersion': EvidenceCryptoService.formatVersion,
+        if (administrativeReason != null)
+          'administrativeReason': administrativeReason,
       },
       onSucces: (body) => body,
     );
     _successBody(result, 'No se pudo registrar el dispositivo de cifrado.');
-    _registeredForRequisitions.add(requisitionId);
+    _registeredForRequisitions.add(cacheKey);
   }
 
-  Future<RequisitionKeyEnvelope> requisitionKey(String requisitionId) async {
-    final cached = _keysByRequisition[requisitionId];
+  Future<RequisitionKeyEnvelope> requisitionKey(
+    String requisitionId, {
+    String? administrativeReason,
+  }) async {
+    final cacheKey = await _cacheKey(requisitionId);
+    final cached = _keysByRequisition[cacheKey];
     if (cached != null) return cached;
-    final inFlight = _keyRequests[requisitionId];
+    final inFlight = _keyRequests[cacheKey];
     if (inFlight != null) return inFlight;
-    final request = _loadRequisitionKey(requisitionId);
-    _keyRequests[requisitionId] = request;
+    final request = _loadRequisitionKey(
+      requisitionId,
+      cacheKey: cacheKey,
+      administrativeReason: administrativeReason,
+    );
+    _keyRequests[cacheKey] = request;
     try {
       return await request;
     } finally {
-      if (identical(_keyRequests[requisitionId], request)) {
-        _keyRequests.remove(requisitionId);
+      if (identical(_keyRequests[cacheKey], request)) {
+        _keyRequests.remove(cacheKey);
       }
     }
   }
 
   Future<RequisitionKeyEnvelope> _loadRequisitionKey(
-    String requisitionId,
-  ) async {
-    await ensureRegistered(requisitionId);
-    final deviceId = await _crypto.encryptionDeviceId;
-    final result = await _http.request<dynamic>(
-      '/api/v1/requisitions/$requisitionId/encryption/requisition-key',
-      queryParameters: {'deviceId': deviceId},
-      onSucces: (body) => body,
+    String requisitionId, {
+    required String cacheKey,
+    String? administrativeReason,
+  }) async {
+    await ensureRegistered(
+      requisitionId,
+      administrativeReason: administrativeReason,
     );
+    final deviceId = await _crypto.encryptionDeviceId;
+    final result = administrativeReason == null
+        ? await _http.request<dynamic>(
+            '/api/v1/requisitions/$requisitionId/encryption/requisition-key',
+            queryParameters: {'deviceId': deviceId},
+            onSucces: (body) => body,
+          )
+        : await _http.request<dynamic>(
+            '/api/v1/requisitions/$requisitionId/encryption/requisition-key/access',
+            method: HttpMethod.post,
+            body: {
+              'deviceId': deviceId,
+              'reason': administrativeReason,
+            },
+            onSucces: (body) => body,
+          );
     final response = _successBody(
       result,
       'No se pudo obtener la clave de la requisa.',
@@ -84,22 +138,39 @@ class EvidenceKeyExchangeService {
       keyId: envelope.keyId,
       keyVersion: envelope.keyVersion,
       wrappedKey: envelope.wrappedKey,
+      persist: !_requisitionsWithoutPersistentKeyCache.contains(cacheKey),
     );
-    _keysByRequisition[requisitionId] = envelope;
+    if (!_requisitionsWithoutPersistentKeyCache.contains(cacheKey)) {
+      _keysByRequisition[cacheKey] = envelope;
+    }
     return envelope;
   }
 
   Future<EvidenceKeyEnvelope?> getEnvelope({
     required String requisitionId,
     required String evidenceId,
+    String? administrativeReason,
   }) async {
-    final requisitionEnvelope = await requisitionKey(requisitionId);
-    final deviceId = await _crypto.encryptionDeviceId;
-    final result = await _http.request<dynamic>(
-      '/api/v1/requisitions/$requisitionId/evidences/$evidenceId/key-envelope',
-      queryParameters: {'deviceId': deviceId},
-      onSucces: (body) => body,
+    final requisitionEnvelope = await requisitionKey(
+      requisitionId,
+      administrativeReason: administrativeReason,
     );
+    final deviceId = await _crypto.encryptionDeviceId;
+    final result = administrativeReason == null
+        ? await _http.request<dynamic>(
+            '/api/v1/requisitions/$requisitionId/evidences/$evidenceId/key-envelope',
+            queryParameters: {'deviceId': deviceId},
+            onSucces: (body) => body,
+          )
+        : await _http.request<dynamic>(
+            '/api/v1/requisitions/$requisitionId/evidences/$evidenceId/key-envelope/access',
+            method: HttpMethod.post,
+            body: {
+              'deviceId': deviceId,
+              'reason': administrativeReason,
+            },
+            onSucces: (body) => body,
+          );
     final response = _successBody(
       result,
       'No se pudo obtener la clave de la evidencia.',
@@ -118,8 +189,9 @@ class EvidenceKeyExchangeService {
 
   Object? _successBody(Either<ErrorModel, dynamic> result, String message) {
     return switch (result) {
-      Left(leftValue: final error) => throw StateError(
-        error.message ?? message,
+      Left(leftValue: final error) => throw RemoteRequestException(
+        message: error.message ?? message,
+        statusCode: error.status,
       ),
       Right(rightValue: final body) => body,
       Either() => throw StateError(message),
@@ -133,6 +205,9 @@ class EvidenceKeyExchangeService {
 
   Map<String, dynamic> _asMap(Object? value) =>
       value is Map ? Map<String, dynamic>.from(value) : const {};
+
+  Future<String> _cacheKey(String requisitionId) async =>
+      '${await _crypto.encryptionDeviceId}:$requisitionId';
 }
 
 final class RequisitionKeyEnvelope {

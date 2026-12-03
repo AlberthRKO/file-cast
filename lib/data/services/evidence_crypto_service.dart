@@ -35,6 +35,7 @@ class EvidenceCryptoService implements EvidenceDecryptionService {
   final X25519 _x25519 = X25519();
   final Hkdf _hkdf = Hkdf(hmac: Hmac.sha256(), outputLength: 32);
   final Random _random = Random.secure();
+  String? _activeAccountHash;
 
   Future<String> get deviceId async {
     final existing = await _storage.read(_deviceIdName);
@@ -52,7 +53,8 @@ class EvidenceCryptoService implements EvidenceDecryptionService {
   final Map<String, SecretKeyData> _requisitionKeys = <String, SecretKeyData>{};
 
   Future<String> get encryptionDeviceId async {
-    final existing = await _storage.read(_encryptionDeviceIdName);
+    final storageKey = await _accountScopedStorageKey(_encryptionDeviceIdName);
+    final existing = await _storage.read(storageKey);
     if (existing != null && existing.isNotEmpty) return existing;
     final bytes = _randomBytes(16);
     bytes[6] = (bytes[6] & 0x0f) | 0x40;
@@ -62,7 +64,7 @@ class EvidenceCryptoService implements EvidenceDecryptionService {
         .join();
     final value =
         '${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
-    await _storage.write(_encryptionDeviceIdName, value);
+    await _storage.write(storageKey, value);
     return value;
   }
 
@@ -153,23 +155,86 @@ class EvidenceCryptoService implements EvidenceDecryptionService {
     required String keyId,
     required int keyVersion,
     required String wrappedKey,
+    bool persist = true,
   }) async {
-    final context = _requisitionKeyContext(requisitionId, keyId, keyVersion);
+    if (!persist) await forgetRequisitionKey(requisitionId);
+    final context = await _requisitionKeyContext(
+      requisitionId,
+      keyId,
+      keyVersion,
+    );
     if (_requisitionKeys.containsKey(context)) return;
     final storageName = _requisitionKeyStorageName(context);
-    final stored = await _storage.read(storageName);
+    final stored = persist ? await _storage.read(storageName) : null;
     if (stored != null && stored.isNotEmpty) {
       final bytes = _decodeBase64Bytes(stored, fieldName: 'clave de requisa');
       if (bytes.length != 32) {
         throw StateError('La clave de requisa almacenada no tiene 32 bytes.');
       }
       _requisitionKeys[context] = SecretKeyData(bytes);
+      await _registerRequisitionKeyStorageName(requisitionId, storageName);
       return;
     }
     final key = await _unwrapDeviceWrappedKey(wrappedKey, context);
     final bytes = await key.extractBytes();
-    await _storage.write(storageName, _base64Url(bytes));
+    if (persist) {
+      await _storage.write(storageName, _base64Url(bytes));
+      await _registerRequisitionKeyStorageName(requisitionId, storageName);
+    }
     _requisitionKeys[context] = SecretKeyData(bytes);
+  }
+
+  Future<void> forgetRequisitionKey(String requisitionId) async {
+    final accountId = await _storage.getAuthenticatedAccountId();
+    if (accountId == null || accountId.trim().isEmpty) {
+      _requisitionKeys.clear();
+      return;
+    }
+    final accountHash = _activateAccount(accountId);
+    final prefix = 'file-cast/requisition-key/$accountHash/$requisitionId/';
+    _requisitionKeys.removeWhere((context, _) => context.startsWith(prefix));
+    final registryName = _requisitionKeyRegistryName(
+      accountHash,
+      requisitionId,
+    );
+    final stored = await _storage.read(registryName);
+    if (stored != null && stored.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(stored);
+        if (decoded is List) {
+          for (final name in decoded.whereType<String>()) {
+            await _storage.delete(name);
+          }
+        }
+      } on FormatException {
+        // Una lista de registro inválida no debe impedir bloquear la requisa.
+      }
+      await _storage.delete(registryName);
+    }
+  }
+
+  Future<void> _registerRequisitionKeyStorageName(
+    String requisitionId,
+    String storageName,
+  ) async {
+    final accountHash = await _requiredAccountHash();
+    final registryName = _requisitionKeyRegistryName(
+      accountHash,
+      requisitionId,
+    );
+    final stored = await _storage.read(registryName);
+    final names = <String>{};
+    if (stored != null && stored.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(stored);
+        if (decoded is List) names.addAll(decoded.whereType<String>());
+      } on FormatException {
+        // Se reconstruye el índice con la clave que se acaba de persistir.
+      }
+    }
+    if (names.add(storageName)) {
+      await _storage.write(registryName, jsonEncode(names.toList()));
+    }
   }
 
   Future<String> wrapLocalDataKeyForRequisition({
@@ -556,7 +621,11 @@ class EvidenceCryptoService implements EvidenceDecryptionService {
     String keyId,
     int keyVersion,
   ) async {
-    final context = _requisitionKeyContext(requisitionId, keyId, keyVersion);
+    final context = await _requisitionKeyContext(
+      requisitionId,
+      keyId,
+      keyVersion,
+    );
     final memory = _requisitionKeys[context];
     if (memory != null) return memory;
     final stored = await _storage.read(_requisitionKeyStorageName(context));
@@ -574,14 +643,21 @@ class EvidenceCryptoService implements EvidenceDecryptionService {
     return key;
   }
 
-  String _requisitionKeyContext(
+  Future<String> _requisitionKeyContext(
     String requisitionId,
     String keyId,
     int keyVersion,
-  ) => 'file-cast/requisition-key/$requisitionId/$keyId/$keyVersion';
+  ) async =>
+      'file-cast/requisition-key/${await _requiredAccountHash()}/$requisitionId/$keyId/$keyVersion';
 
   String _requisitionKeyStorageName(String context) =>
       'file_cast_requisition_key_${_sha256(utf8.encode(context))}';
+
+  String _requisitionKeyRegistryName(
+    String accountHash,
+    String requisitionId,
+  ) =>
+      'file_cast_requisition_key_registry_${_sha256(utf8.encode('$accountHash/$requisitionId'))}';
 
   List<int> _evidenceRequisitionKeyAad(
     String evidenceId,
@@ -592,7 +668,10 @@ class EvidenceCryptoService implements EvidenceDecryptionService {
   );
 
   Future<SimpleKeyPair> _encryptionKeyPair() async {
-    final stored = await _storage.read(_encryptionPrivateKeyName);
+    final storageKey = await _accountScopedStorageKey(
+      _encryptionPrivateKeyName,
+    );
+    final stored = await _storage.read(storageKey);
     final seed = stored == null || stored.isEmpty
         ? _randomBytes(32)
         : _decodeBase64Bytes(
@@ -605,7 +684,7 @@ class EvidenceCryptoService implements EvidenceDecryptionService {
       );
     }
     if (stored == null || stored.isEmpty) {
-      await _storage.write(_encryptionPrivateKeyName, _base64Url(seed));
+      await _storage.write(storageKey, _base64Url(seed));
     }
     return _x25519.newKeyPairFromSeed(seed);
   }
@@ -698,6 +777,28 @@ class EvidenceCryptoService implements EvidenceDecryptionService {
   }
 
   String _sha256(List<int> bytes) => crypto.sha256.convert(bytes).toString();
+
+  Future<String> _accountScopedStorageKey(String key) async =>
+      '${key}_${await _requiredAccountHash()}';
+
+  Future<String> _requiredAccountHash() async {
+    final accountId = await _storage.getAuthenticatedAccountId();
+    if (accountId == null || accountId.trim().isEmpty) {
+      throw StateError(
+        'Se requiere una cuenta autenticada para usar claves de evidencia.',
+      );
+    }
+    return _activateAccount(accountId);
+  }
+
+  String _activateAccount(String accountId) {
+    final accountHash = _sha256(utf8.encode(accountId.trim()));
+    if (_activeAccountHash != accountHash) {
+      _requisitionKeys.clear();
+      _activeAccountHash = accountHash;
+    }
+    return accountHash;
+  }
 }
 
 final class EncryptedEvidenceLocal {

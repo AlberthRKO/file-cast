@@ -28,6 +28,41 @@ class OfflineFirstRequisitionRepository implements RequisitionRepository {
   final Map<String, Future<void>> _catalogWarmups = {};
   final Map<String, Future<void>> _detailWarmups = {};
   final Set<String> _deletedRequisitionIds = {};
+  final Set<String> _participantSnapshotInFlight = <String>{};
+  bool _globalReadScope = false;
+  bool _allowParticipatedOffline = false;
+  String? _actorId;
+
+  void updateAuthorization({
+    required bool canReadAll,
+    required bool allowParticipatedOffline,
+    required String? actorId,
+  }) {
+    if (_globalReadScope == canReadAll &&
+        _allowParticipatedOffline == allowParticipatedOffline &&
+        _actorId == actorId) {
+      return;
+    }
+    final previousActorId = _actorId;
+    _globalReadScope = canReadAll;
+    _allowParticipatedOffline = allowParticipatedOffline;
+    _actorId = actorId;
+    final accountIdToClear = actorId ?? previousActorId;
+    if (accountIdToClear != null) {
+      unawaited(_clearRequisitionCatalog(accountIdToClear));
+    }
+  }
+
+  Future<void> _clearRequisitionCatalog(String accountId) async {
+    try {
+      await _local.replaceRequisitionCatalog(
+        records: [],
+        accountId: accountId,
+      );
+    } on Object {
+      // El cambio de sesión no debe producir un error asíncrono sin manejar.
+    }
+  }
 
   @override
   Future<RequisitionPage> getRequisitions({
@@ -38,6 +73,11 @@ class OfflineFirstRequisitionRepository implements RequisitionRepository {
   }) async {
     await _refreshConnectivityIfUnknown();
     if (_worksOffline) {
+      if (_globalReadScope && !_allowParticipatedOffline) {
+        throw StateError(
+          'El listado global requiere conexión para validar el acceso vigente.',
+        );
+      }
       return _cachedPage(
         page: page,
         limit: limit,
@@ -53,6 +93,15 @@ class OfflineFirstRequisitionRepository implements RequisitionRepository {
         search: search,
         status: status,
       );
+      if (_globalReadScope) {
+        if (_allowParticipatedOffline) {
+          _scheduleGlobalParticipantSnapshots(
+            accountId: accountId,
+            page: remote,
+          );
+        }
+        return remote;
+      }
       try {
         final records = remote.items
             .map((item) => _toCacheRecord(item, remote))
@@ -101,6 +150,49 @@ class OfflineFirstRequisitionRepository implements RequisitionRepository {
         status: status,
         remoteError: remoteError,
       );
+    }
+  }
+
+  void _scheduleGlobalParticipantSnapshots({
+    required String accountId,
+    required RequisitionPage page,
+  }) {
+    if (_actorId == null) return;
+    for (final item in page.items) {
+      if (!_participantSnapshotInFlight.add(item.id)) continue;
+      unawaited(() async {
+        try {
+          if (_worksOffline || await _local.currentAccountId() != accountId) {
+            return;
+          }
+          final snapshot = await _detailService.getDetailSnapshot(item.id);
+          final isParticipant = snapshot.detail.participants.any(
+            (participant) => participant.actorId == _actorId,
+          );
+          if (!isParticipant) {
+            await _local.removeRequisitionCache(item.id);
+            return;
+          }
+          await _local.clearRequisitionAccessDenied(item.id);
+          await _local.saveRequisitionPage(
+            records: [_toCacheRecord(item, page)],
+            accountId: accountId,
+          );
+          await _local.saveRequisitionDetailSnapshot(
+            requisitionId: item.id,
+            payloadJson: snapshot.payloadJson,
+            accountId: accountId,
+          );
+        } on RemoteRequestException catch (error) {
+          if (error.statusCode == 403 || error.statusCode == 404) {
+            await _local.markRequisitionAccessDenied(item.id);
+          }
+        } on Object {
+          // Un error transitorio no demuestra que haya perdido el acceso.
+        } finally {
+          _participantSnapshotInFlight.remove(item.id);
+        }
+      }());
     }
   }
 
@@ -244,8 +336,10 @@ class OfflineFirstRequisitionRepository implements RequisitionRepository {
     RequisitionStatus? status,
     Object? remoteError,
   }) async {
+    final deniedIds = await _local.deniedRequisitionIds();
     final cached = (await _local.cachedRequisitions())
         .where((record) => !_deletedRequisitionIds.contains(record.id))
+        .where((record) => !deniedIds.contains(record.id))
         .toList(growable: false);
     if (cached.isEmpty) {
       if (remoteError != null) throw remoteError;

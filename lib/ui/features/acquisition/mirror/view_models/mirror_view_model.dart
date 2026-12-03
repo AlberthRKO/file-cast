@@ -3,12 +3,17 @@ import 'dart:async';
 import 'package:file_cast/domain/models/acquisition.dart';
 import 'package:file_cast/domain/models/requisition_detail.dart';
 import 'package:file_cast/domain/repositories/acquisition_repository.dart';
+import 'package:file_cast/domain/repositories/requisition_detail_repository.dart';
 import 'package:file_cast/domain/services/evidence_preview_service.dart';
+import 'package:file_cast/domain/policies/inspector_authorization_policy.dart';
 import 'package:flutter/foundation.dart';
 
 class MirrorViewModel extends ChangeNotifier {
   MirrorViewModel({
     required AcquisitionRepository repository,
+    required RequisitionDetailRepository detailRepository,
+    required InspectorAuthorizationPolicy authorization,
+    required this.actorId,
     required EvidencePreviewService previewService,
     required this.requisitionId,
     required this.sessionId,
@@ -16,12 +21,17 @@ class MirrorViewModel extends ChangeNotifier {
     required int videoWidth,
     required int videoHeight,
   }) : _repository = repository,
+       _detailRepository = detailRepository,
+       _authorization = authorization,
        _previewService = previewService,
        _textureId = textureId,
        _videoWidth = videoWidth,
        _videoHeight = videoHeight;
 
   final AcquisitionRepository _repository;
+  final RequisitionDetailRepository _detailRepository;
+  final InspectorAuthorizationPolicy _authorization;
+  final String? actorId;
   final EvidencePreviewService _previewService;
   final String requisitionId;
   final String sessionId;
@@ -68,6 +78,8 @@ class MirrorViewModel extends ChangeNotifier {
   String get diagnosticLog => _diagnosticLog;
   Timer? _diagnosticTimer;
   bool _refreshingDiagnostics = false;
+  bool _authorizationDenied = false;
+  bool get authorizationDenied => _authorizationDenied;
 
   List<RequisitionSubjectSummary> get availableSubjects =>
       _detail?.anchorableSubjects ?? const [];
@@ -155,6 +167,32 @@ class MirrorViewModel extends ChangeNotifier {
   }
 
   Future<void> load() async {
+    try {
+      final detail = await _detailRepository.getDetail(requisitionId);
+      if (!_authorization.canAcquire(
+        participants: detail.participants,
+        actorId: actorId,
+        status: detail.requisition.status,
+      )) {
+        _authorizationDenied = true;
+        _showMessage(
+          'No tienes acceso para continuar la adquisición en esta requisa.',
+          isError: true,
+        );
+        await _disconnectSafely();
+        _safeNotify();
+        return;
+      }
+    } on Object {
+      _authorizationDenied = true;
+      _showMessage(
+        'No se pudo validar el acceso a la requisa. La adquisición se cerró.',
+        isError: true,
+      );
+      await _disconnectSafely();
+      _safeNotify();
+      return;
+    }
     _evidenceChangesSubscription ??= _repository.evidenceChanges.listen((
       changedId,
     ) {
@@ -196,6 +234,14 @@ class MirrorViewModel extends ChangeNotifier {
       );
     }
     _safeNotify();
+  }
+
+  Future<void> _disconnectSafely() async {
+    try {
+      await _repository.disconnect();
+    } on Object {
+      // El error de autorización se muestra aunque el transporte no responda.
+    }
   }
 
   void _restoreSubjectAssociation(AcquisitionMirrorSession session) {

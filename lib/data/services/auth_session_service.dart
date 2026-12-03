@@ -252,6 +252,19 @@ class AuthSessionService {
     }
   }
 
+  /// Valida permisos actuales contra `/me` sin reutilizar el perfil offline.
+  Future<UserModel> validateCurrentUserOnline() async {
+    UserModel user;
+    try {
+      user = await _fetchCurrentUser();
+    } on AuthSessionException catch (error) {
+      if (error.statusCode != 401 || !await refreshTokenIfNeeded()) rethrow;
+      user = await _fetchCurrentUser();
+    }
+    await _persistAuthenticatedUser(user);
+    return user;
+  }
+
   Future<UserModel> restoreCachedCurrentUser() async {
     if (!await hasStoredSession()) {
       throw const AuthSessionException(

@@ -1,4 +1,5 @@
 import 'package:file_cast/domain/models/acquisition.dart';
+import 'package:file_cast/domain/policies/inspector_authorization_policy.dart';
 import 'package:file_cast/domain/repositories/acquisition_repository.dart';
 import 'package:file_cast/domain/services/audio_playback_service.dart';
 import 'package:file_cast/ui/core/adaptive/constrained_content.dart';
@@ -13,6 +14,7 @@ import 'package:file_cast/ui/features/acquisition/transfer/view_models/file_tran
 import 'package:file_cast/ui/features/acquisition/transfer/widgets/file_transfer_widgets.dart';
 import 'package:file_cast/ui/features/acquisition/transfer/widgets/remote_file_preview_sheet.dart';
 import 'package:file_cast/ui/features/acquisition/shared/widgets/acquisition_subject_picker_sheet.dart';
+import 'package:file_cast/ui/features/auth/session/auth_session_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
@@ -31,6 +33,10 @@ class FileTransferRoute extends StatelessWidget {
   Widget build(BuildContext context) => ChangeNotifierProvider(
     create: (context) => FileTransferViewModel(
       repository: context.read<AcquisitionRepository>(),
+      authorization: InspectorAuthorizationPolicy.fromUser(
+        context.read<AuthSessionController>().user,
+      ),
+      actorId: context.read<AuthSessionController>().user?.id?.toString(),
       requisitionId: requisitionId,
       sessionId: sessionId,
     )..initialize(),

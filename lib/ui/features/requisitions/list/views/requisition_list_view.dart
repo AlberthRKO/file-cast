@@ -4,6 +4,7 @@ import 'package:file_cast/core/theme/colors.dart';
 import 'package:file_cast/domain/entities/user_entity.dart';
 import 'package:file_cast/domain/models/requisition_creation.dart';
 import 'package:file_cast/domain/models/requisition.dart';
+import 'package:file_cast/domain/policies/inspector_authorization_policy.dart';
 import 'package:file_cast/domain/repositories/requisition_repository.dart';
 import 'package:file_cast/domain/repositories/connectivity_repository.dart';
 import 'package:file_cast/data/services/local_evidence_database_service.dart';
@@ -54,23 +55,17 @@ class _RequisitionListConnector extends StatelessWidget {
     final viewModel = context.watch<RequisitionListViewModel>();
     final user = authSessionController.user;
     final themeController = context.read<ThemeController>();
-    final canFinalize =
-        !viewModel.isWorkingOffline &&
-        (user?.permisos?.any(
-              (permission) =>
-                  permission?.trim().toUpperCase() == 'REQUISAS_FINALIZAR',
-            ) ??
-            false);
-    final canCreate =
-        user?.permisos?.any(
-          (permission) => permission?.trim().toUpperCase() == 'REQUISAS_CREAR',
-        ) ??
-        false;
+    final authorization = InspectorAuthorizationPolicy.fromUser(user);
 
     return RequisitionListView(
       viewModel: viewModel,
-      canFinalize: canFinalize,
-      canCreate: canCreate,
+      canFinalize: false,
+      canCreate: authorization.canCreateRequisition,
+      globalScopeLabel: authorization.canReadAll
+          ? authorization.canManageAll
+                ? 'Vista global · administración'
+                : 'Vista global · solo lectura'
+          : null,
       identityLabel: _identityLabel(user),
       userName: user?.nombreCompleto?.trim().isNotEmpty == true
           ? user!.nombreCompleto!.trim()
@@ -274,6 +269,7 @@ class RequisitionListView extends StatefulWidget {
     required this.viewModel,
     required this.canFinalize,
     required this.canCreate,
+    this.globalScopeLabel,
     required this.identityLabel,
     required this.userName,
     required this.onOpenSettings,
@@ -283,6 +279,7 @@ class RequisitionListView extends StatefulWidget {
   final RequisitionListViewModel viewModel;
   final bool canFinalize;
   final bool canCreate;
+  final String? globalScopeLabel;
   final String identityLabel;
   final String userName;
   final VoidCallback onOpenSettings;
@@ -347,6 +344,7 @@ class _RequisitionListViewState extends State<RequisitionListView> {
                 compact: compact,
                 showFilterAction: compact,
                 identityLabel: widget.identityLabel,
+                globalScopeLabel: widget.globalScopeLabel,
                 userName: widget.userName,
                 searchController: _searchController,
                 onQueryChanged: _updateQuery,

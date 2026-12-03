@@ -29,7 +29,7 @@ class InMemoryAuthRepository implements AuthRepository {
       nombreCompleto: 'Operador Demo',
       dobleAutenticacion: 0,
       estado: 1,
-      roles: const ['OPERADOR_INSPECTOR'],
+      roles: const ['OPERADOR'],
       permisos: const [
         'REQUISAS_LISTAR',
         'REQUISAS_VER',

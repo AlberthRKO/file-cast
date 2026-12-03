@@ -11,8 +11,11 @@ import 'package:file_cast/data/services/evidence_key_exchange_service.dart';
 import 'package:file_cast/data/services/evidence_offline_sync_service.dart';
 import 'package:file_cast/data/services/evidence_sync_service.dart';
 import 'package:file_cast/data/services/local_evidence_database_service.dart';
+import 'package:file_cast/data/services/remote_request_exception.dart';
 import 'package:file_cast/data/services/requisition_detail_service.dart';
 import 'package:file_cast/domain/models/evidence_offline_sync.dart';
+import 'package:file_cast/domain/models/requisition_detail.dart';
+import 'package:file_cast/domain/policies/inspector_authorization_policy.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
@@ -224,11 +227,34 @@ void evidenceBackgroundCallbackDispatcher() {
       crypto: crypto,
     );
     try {
+      final user = await auth.validateCurrentUserOnline();
+      final authorization = InspectorAuthorizationPolicy(
+        permissions: user.permisos ?? const [],
+        roles: user.roles ?? const [],
+      );
+      final canRun = operation == 'OFFLINE_SYNC'
+          ? authorization.canReadEncryptedEvidence
+          : authorization.canUploadEvidence;
+      if (!canRun) return true;
+
       if (operation == 'OFFLINE_SYNC') {
         if (requisitionId == null || requisitionId.isEmpty) return false;
-        final detail = await RequisitionDetailService(http: client).getDetail(
-          requisitionId,
-        );
+        late final RequisitionDetail detail;
+        try {
+          detail = await RequisitionDetailService(http: client).getDetail(
+            requisitionId,
+          );
+        } on RemoteRequestException catch (error) {
+          if (error.statusCode == 403 || error.statusCode == 404) {
+            await database.markRequisitionAccessDenied(requisitionId);
+          }
+          rethrow;
+        }
+        if (!detail.participants.any(
+          (participant) => participant.actorId == user.id?.toString(),
+        )) {
+          return true;
+        }
         final selectedEvidence =
             requestedEvidenceIds == null || requestedEvidenceIds.isEmpty
             ? detail.evidence
@@ -270,7 +296,11 @@ void evidenceBackgroundCallbackDispatcher() {
         keyExchange: keyExchange,
         notifications: notifications,
       );
-      await upload.syncPending(includeNonRetryable: false);
+      upload.updateAuthorization(
+        isAuthenticated: true,
+        canUploadEvidence: authorization.canUploadEvidence,
+      );
+      await upload.syncPending();
       return (await database.pending(limit: 1, automaticOnly: true)).isEmpty;
     } on Object {
       return false;

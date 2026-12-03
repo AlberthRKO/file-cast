@@ -1,18 +1,28 @@
 import 'dart:async';
 
 import 'package:file_cast/domain/models/acquisition.dart';
+import 'package:file_cast/domain/repositories/requisition_detail_repository.dart';
+import 'package:file_cast/domain/policies/inspector_authorization_policy.dart';
 import 'package:file_cast/domain/repositories/acquisition_repository.dart';
 import 'package:flutter/foundation.dart';
 
 class AcquisitionConnectViewModel extends ChangeNotifier {
   AcquisitionConnectViewModel({
     required AcquisitionRepository repository,
+    required RequisitionDetailRepository detailRepository,
+    required InspectorAuthorizationPolicy authorization,
+    required this.actorId,
     required this.requisitionId,
     required this.sessionId,
     this.destination = AcquisitionDestination.mirror,
-  }) : _repository = repository;
+  }) : _repository = repository,
+       _detailRepository = detailRepository,
+       _authorization = authorization;
 
   final AcquisitionRepository _repository;
+  final RequisitionDetailRepository _detailRepository;
+  final InspectorAuthorizationPolicy _authorization;
+  final String? actorId;
   final String requisitionId;
   final String sessionId;
   final AcquisitionDestination destination;
@@ -59,6 +69,26 @@ class AcquisitionConnectViewModel extends ChangeNotifier {
       _devices.where((device) => device.supportsAdb).length;
 
   Future<void> initialize() async {
+    try {
+      final detail = await _detailRepository.getDetail(requisitionId);
+      if (!_authorization.canAcquire(
+        participants: detail.participants,
+        actorId: actorId,
+        status: detail.requisition.status,
+      )) {
+        _phase = AcquisitionConnectionPhase.error;
+        _message =
+            'No tienes acceso para iniciar una adquisición en esta requisa.';
+        _safeNotify();
+        return;
+      }
+    } on Object catch (error) {
+      _phase = AcquisitionConnectionPhase.error;
+      _message = error.toString();
+      _safeNotify();
+      return;
+    }
+
     _availability = await _repository.getAvailability();
     if (_availability == AcquisitionAvailability.unsupported) {
       _phase = AcquisitionConnectionPhase.ready;

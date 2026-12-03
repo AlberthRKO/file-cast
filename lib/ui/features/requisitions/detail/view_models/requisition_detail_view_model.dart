@@ -5,6 +5,9 @@ import 'package:file_cast/domain/models/evidence_upload_progress.dart';
 import 'package:file_cast/domain/models/requisition.dart';
 import 'package:file_cast/domain/models/requisition_creation.dart';
 import 'package:file_cast/domain/models/requisition_detail.dart';
+import 'package:file_cast/domain/entities/user_entity.dart';
+import 'package:file_cast/domain/errors/requisition_access_revoked_exception.dart';
+import 'package:file_cast/domain/policies/inspector_authorization_policy.dart';
 import 'package:file_cast/domain/repositories/requisition_creation_repository.dart';
 import 'package:file_cast/domain/repositories/connectivity_repository.dart';
 import 'package:file_cast/domain/repositories/requisition_detail_repository.dart';
@@ -42,14 +45,21 @@ class RequisitionDetailViewModel extends ChangeNotifier {
     required EvidencePreviewService previewService,
     required ConnectivityRepository connectivity,
     required this.requisitionId,
-    this.currentActorId,
-    this.currentActorName,
-    this.permissions = const <String>{},
+    String? currentActorId,
+    String? currentActorName,
+    Set<String> permissions = const <String>{},
+    Set<String> roles = const <String>{},
   }) : _repository = repository,
        _requisitionRepository = requisitionRepository,
        _creationRepository = creationRepository,
        _previewService = previewService,
        _connectivity = connectivity,
+       _currentActorId = currentActorId,
+       _currentActorName = currentActorName,
+       _authorization = InspectorAuthorizationPolicy(
+         permissions: permissions,
+         roles: roles,
+       ),
        _connectivityStatus = connectivity.currentStatus;
 
   final RequisitionDetailRepository _repository;
@@ -57,25 +67,49 @@ class RequisitionDetailViewModel extends ChangeNotifier {
   final RequisitionCreationRepository _creationRepository;
   final EvidencePreviewService _previewService;
   final ConnectivityRepository _connectivity;
-  final Set<String> permissions;
+  InspectorAuthorizationPolicy _authorization;
+  String? _currentActorId;
+  String? _currentActorName;
 
-  bool hasPermission(String code) => permissions.contains(code);
-  bool get canManageAll => hasPermission('REQUISAS_ADMINISTRAR_TODAS');
+  Set<String> get permissions => _authorization.permissions;
+  String? get currentActorId => _currentActorId;
+  String? get currentActorName => _currentActorName;
+
+  bool hasPermission(String code) => _authorization.hasPermission(code);
+  bool get canManageAll => _authorization.canManageAll;
+  bool get isSupervisor => _authorization.isSupervisor;
+  bool get canViewEvidence => _authorization.canReadEvidence;
+  bool get canReadEncryptedEvidence => _authorization.canReadEncryptedEvidence;
+  bool get canCacheEvidenceOffline {
+    final detail = _detail;
+    return detail != null &&
+        _authorization.canCacheEvidenceOffline(
+          participants: detail.participants,
+          actorId: currentActorId,
+        );
+  }
+
+  bool get requiresAdministrativeEvidenceReason {
+    final detail = _detail;
+    final actorId = currentActorId;
+    return canManageAll &&
+        detail != null &&
+        (actorId == null ||
+            !detail.participants.any(
+              (participant) => participant.actorId == actorId,
+            ));
+  }
+
   bool get canEditEvidence =>
       hasPermission('REQUISAS_EDITAR') && canModifyRequisition;
   bool get canModifyRequisition =>
-      canManageAll ||
-      (_detail?.participants.any(
-            (participant) =>
-                participant.actorId == currentActorId &&
-                (participant.role.toUpperCase() == 'OWNER' ||
-                    participant.role.toUpperCase() == 'EDITOR'),
-          ) ??
-          false);
+      _detail != null &&
+      _authorization.canEditRequisition(
+        participants: _detail!.participants,
+        actorId: currentActorId,
+      );
   ConnectivityStatus _connectivityStatus;
   final String requisitionId;
-  final String? currentActorId;
-  final String? currentActorName;
   RequisitionDetailPhase _phase = RequisitionDetailPhase.loading;
   RequisitionDetailPhase get phase => _phase;
   RequisitionDetail? _detail;
@@ -179,12 +213,13 @@ class RequisitionDetailViewModel extends ChangeNotifier {
   }
 
   bool get canAcquire {
-    if (!hasPermission('REQUISAS_CREAR_EVIDENCIA') || !canModifyRequisition) {
-      return false;
-    }
-    final status = _detail?.requisition.status;
-    return status == RequisitionStatus.draft ||
-        status == RequisitionStatus.inProgress;
+    final detail = _detail;
+    if (detail == null || isWorkingOffline) return false;
+    return _authorization.canAcquire(
+      participants: detail.participants,
+      actorId: currentActorId,
+      status: detail.requisition.status,
+    );
   }
 
   bool get supportsAndroidUsbAcquisition =>
@@ -241,7 +276,7 @@ class RequisitionDetailViewModel extends ChangeNotifier {
       _deletingEvidenceId == evidence.id;
 
   bool canUploadEvidence(RequisitionEvidence evidence) {
-    if (!hasPermission('REQUISAS_CREAR_EVIDENCIA') || !canModifyRequisition) {
+    if (!_authorization.canUploadEvidence || !canModifyRequisition) {
       return false;
     }
     if (isWorkingOffline ||
@@ -312,6 +347,46 @@ class RequisitionDetailViewModel extends ChangeNotifier {
             ) ??
             false);
   }
+
+  void updateAuthorization(UserEntity? user) {
+    final nextActorId = user?.id?.toString();
+    final accountChanged = _currentActorId != nextActorId;
+    final nextAuthorization = InspectorAuthorizationPolicy.fromUser(user);
+    final authorizationChanged =
+        !_sameSet(_authorization.permissions, nextAuthorization.permissions) ||
+        !_sameSet(_authorization.roles, nextAuthorization.roles);
+    final nameChanged = _currentActorName != user?.nombreCompleto;
+    if (!accountChanged && !authorizationChanged && !nameChanged) return;
+    _currentActorId = nextActorId;
+    _currentActorName = user?.nombreCompleto;
+    _authorization = nextAuthorization;
+    final canReadDetail = nextAuthorization.hasPermission('REQUISAS_VER');
+    final accessScopeChanged = accountChanged || authorizationChanged;
+    if (accessScopeChanged) {
+      _detail = null;
+      _phase = canReadDetail
+          ? RequisitionDetailPhase.loading
+          : RequisitionDetailPhase.error;
+      _errorMessage = canReadDetail
+          ? null
+          : 'Tu cuenta ya no tiene permiso para consultar requisas.';
+      _uploadStatusTimer?.cancel();
+      _uploadStatusTimer = null;
+      final selected = _selectedEvidence;
+      _selectedEvidence = const [];
+      if (selected.isNotEmpty) {
+        unawaited(_repository.releasePickedEvidence(selected));
+      }
+    }
+    Timer.run(() {
+      if (_disposed) return;
+      if (accessScopeChanged && canReadDetail) unawaited(load());
+      notifyListeners();
+    });
+  }
+
+  bool _sameSet(Set<String> left, Set<String> right) =>
+      left.length == right.length && left.containsAll(right);
 
   bool canChangeParticipantRole(RequisitionParticipantSummary participant) {
     final role = participant.role.toUpperCase();
@@ -388,6 +463,13 @@ class RequisitionDetailViewModel extends ChangeNotifier {
 
   Future<void> load() async {
     if (_disposed) return;
+    if (!hasPermission('REQUISAS_VER')) {
+      _detail = null;
+      _phase = RequisitionDetailPhase.error;
+      _errorMessage = 'Tu cuenta no tiene permiso para consultar esta requisa.';
+      _safeNotify();
+      return;
+    }
     _connectivitySubscription ??= _connectivity.changes.listen((status) {
       final wasWorkingOffline = isWorkingOffline;
       _connectivityStatus = status;
@@ -445,6 +527,9 @@ class RequisitionDetailViewModel extends ChangeNotifier {
       _phase = RequisitionDetailPhase.content;
       _clearUploadStateWhenNoPendingEvidence();
     } catch (error) {
+      if (error is RequisitionAccessRevokedException) {
+        _detail = null;
+      }
       _phase = RequisitionDetailPhase.error;
       _errorMessage = _messageFromError(
         error,
@@ -489,6 +574,11 @@ class RequisitionDetailViewModel extends ChangeNotifier {
       if (hadPendingEvidence && pendingEvidenceCount == 0) {
         unawaited(_refreshRemoteAfterUpload());
       }
+    } on RequisitionAccessRevokedException {
+      _detail = null;
+      _phase = RequisitionDetailPhase.error;
+      _errorMessage = 'Ya no tienes acceso a esta requisa.';
+      if (!_disposed) notifyListeners();
     } catch (_) {
       // The existing detail remains visible until a deliberate retry.
     }
@@ -519,6 +609,12 @@ class RequisitionDetailViewModel extends ChangeNotifier {
       _phase = RequisitionDetailPhase.content;
       _clearUploadStateWhenNoPendingEvidence();
       notifyListeners();
+    } on RequisitionAccessRevokedException {
+      if (_disposed) return;
+      _detail = null;
+      _phase = RequisitionDetailPhase.error;
+      _errorMessage = 'Ya no tienes acceso a esta requisa.';
+      notifyListeners();
     } catch (_) {
       // La confirmación local de la outbox ya está visible. Una caída de la
       // lectura remota posterior no debe convertir una carga exitosa en error.
@@ -541,6 +637,10 @@ class RequisitionDetailViewModel extends ChangeNotifier {
       _phase = RequisitionDetailPhase.content;
       _clearUploadStateWhenNoPendingEvidence();
     } catch (error) {
+      if (error is RequisitionAccessRevokedException) {
+        _detail = null;
+        _phase = RequisitionDetailPhase.error;
+      }
       _errorMessage = _messageFromError(
         error,
         fallback: 'No se pudo actualizar el detalle de la requisa.',
@@ -562,6 +662,12 @@ class RequisitionDetailViewModel extends ChangeNotifier {
     EvidencePickerSource source = EvidencePickerSource.files,
   }) async {
     if (_isSelectingEvidence || _isImporting || _disposed) {
+      return const [];
+    }
+    if (!hasPermission('REQUISAS_CREAR_EVIDENCIA') || !canModifyRequisition) {
+      _errorMessage =
+          'No tienes permiso para agregar evidencias a esta requisa.';
+      _safeNotify();
       return const [];
     }
     _isSelectingEvidence = true;
@@ -601,6 +707,13 @@ class RequisitionDetailViewModel extends ChangeNotifier {
 
   Future<bool> confirmSelectedEvidence() async {
     if (_isImporting || _disposed || _selectedEvidence.isEmpty) return false;
+    if (!hasPermission('REQUISAS_CREAR_EVIDENCIA') || !canModifyRequisition) {
+      _errorMessage =
+          'No tienes permiso para agregar evidencias a esta requisa.';
+      _safeNotify();
+      await clearSelectedEvidence();
+      return false;
+    }
     _isImporting = true;
     _errorMessage = null;
     final selected = _selectedEvidence;
@@ -647,7 +760,9 @@ class RequisitionDetailViewModel extends ChangeNotifier {
   }
 
   Future<void> _syncImportedEvidence() async {
-    if (isWorkingOffline) {
+    if (isWorkingOffline ||
+        !_authorization.canUploadEvidence ||
+        !canModifyRequisition) {
       _isSyncing = false;
       _uploadRequestInFlight = false;
       if (!_disposed) notifyListeners();
@@ -679,6 +794,12 @@ class RequisitionDetailViewModel extends ChangeNotifier {
 
   void retryPendingEvidence() {
     if (_isSyncing || _isCancellingUpload || _disposed || !hasPendingEvidence) {
+      return;
+    }
+    if (!_authorization.canUploadEvidence || !canModifyRequisition) {
+      _errorMessage =
+          'No tienes permiso para cargar evidencias en esta requisa.';
+      notifyListeners();
       return;
     }
     if (isWorkingOffline) {
@@ -799,6 +920,7 @@ class RequisitionDetailViewModel extends ChangeNotifier {
     String displayName,
   ) async {
     if (_disposed) return 'El detalle de la requisa ya no está disponible.';
+    if (!canEditEvidence) return 'No tienes permiso para editar evidencias.';
     final value = displayName.trim();
     if (value.isEmpty || value.length > 255) return 'El nombre no es válido.';
     if (isWorkingOffline && evidence.isBackendRecord) {
@@ -825,6 +947,7 @@ class RequisitionDetailViewModel extends ChangeNotifier {
     int personId,
   ) async {
     if (_disposed) return 'El detalle de la requisa ya no está disponible.';
+    if (!canEditEvidence) return 'No tienes permiso para editar evidencias.';
     if (isWorkingOffline) {
       return 'Los sujetos de una evidencia remota sólo pueden actualizarse con conexión.';
     }
@@ -846,6 +969,13 @@ class RequisitionDetailViewModel extends ChangeNotifier {
 
   void syncEvidenceForOffline() {
     if (_isOfflineSyncing || _disposed) return;
+    if (!canCacheEvidenceOffline) {
+      _offlineSyncError =
+          'Solo puedes guardar evidencias offline de requisas en las que tienes acceso como participante.';
+      _errorMessage = _offlineSyncError;
+      notifyListeners();
+      return;
+    }
     if (isWorkingOffline) {
       _offlineSyncError =
           'Conéctate para descargar las evidencias que todavía están sólo en el servidor.';
@@ -900,8 +1030,28 @@ class RequisitionDetailViewModel extends ChangeNotifier {
   }
 
   Future<PreparedEvidencePreview> prepareEvidencePreview(
-    RequisitionEvidence evidence,
-  ) async {
+    RequisitionEvidence evidence, {
+    String? administrativeReason,
+  }) async {
+    if (!canViewEvidence) {
+      throw StateError('No tienes permiso para consultar evidencias.');
+    }
+    if (evidence.encrypted && !canReadEncryptedEvidence) {
+      throw StateError(
+        'Tu perfil puede consultar los metadatos, pero no tiene permiso para abrir el contenido cifrado.',
+      );
+    }
+    final normalizedAdministrativeReason = administrativeReason?.trim();
+    if (evidence.encrypted &&
+        evidence.isBackendRecord &&
+        requiresAdministrativeEvidenceReason &&
+        (normalizedAdministrativeReason == null ||
+            normalizedAdministrativeReason.length < 10 ||
+            normalizedAdministrativeReason.length > 500)) {
+      throw StateError(
+        'Ingresa un motivo de al menos 10 caracteres para consultar esta evidencia como Superadmin.',
+      );
+    }
     var evidenceForPreview = evidence;
     // Una tarjeta puede conservar un snapshot anterior a la descarga offline.
     // Reconciliar la fila local antes de intentar acceder a la red evita
@@ -917,7 +1067,22 @@ class RequisitionDetailViewModel extends ChangeNotifier {
     } on Object {
       // El snapshot visible sigue siendo válido para el flujo remoto.
     }
+    if (!canViewEvidence ||
+        (evidenceForPreview.encrypted && !canReadEncryptedEvidence)) {
+      throw StateError('El acceso a esta evidencia ya no está autorizado.');
+    }
     if (_needsOfflineRecovery(evidenceForPreview)) {
+      if (!canCacheEvidenceOffline) {
+        if (isWorkingOffline) {
+          throw StateError(
+            'La copia offline solo está disponible para requisas en las que participas.',
+          );
+        }
+        return _previewService.prepare(
+          evidenceForPreview,
+          administrativeReason: normalizedAdministrativeReason,
+        );
+      }
       if (isWorkingOffline) {
         throw StateError(
           'Esta evidencia todavía no tiene una copia local disponible. '
@@ -964,6 +1129,11 @@ class RequisitionDetailViewModel extends ChangeNotifier {
           'La vista previa se cerró antes de completar la descarga.',
         );
       }
+      if (!canViewEvidence || !canReadEncryptedEvidence) {
+        throw StateError(
+          'El acceso al contenido cifrado ya no está autorizado.',
+        );
+      }
 
       for (final item in _detail?.evidence ?? const <RequisitionEvidence>[]) {
         if (item.id == evidence.id) {
@@ -978,7 +1148,10 @@ class RequisitionDetailViewModel extends ChangeNotifier {
         );
       }
     }
-    return _previewService.prepare(evidenceForPreview);
+    return _previewService.prepare(
+      evidenceForPreview,
+      administrativeReason: normalizedAdministrativeReason,
+    );
   }
 
   bool _needsOfflineRecovery(RequisitionEvidence evidence) {
@@ -1017,6 +1190,12 @@ class RequisitionDetailViewModel extends ChangeNotifier {
     required String sourcePlatform,
     required String transport,
   }) async {
+    if (!_authorization.canStartAcquisition || !canModifyRequisition) {
+      _errorMessage =
+          'No tienes permiso para iniciar una adquisición en esta requisa.';
+      _safeNotify();
+      return null;
+    }
     final existing = _detail?.sessionId.trim();
     if (existing != null && existing.isNotEmpty) return existing;
     if (_isCreatingSession || _disposed) return null;
@@ -1116,6 +1295,12 @@ class RequisitionDetailViewModel extends ChangeNotifier {
   Future<void> searchCaseLinkByCud() async {
     final query = _caseLinkQuery.trim();
     if (query.length < 4 || _disposed) return;
+    if (!canLinkCase) {
+      _caseLinkSearchPhase = CaseLinkSearchPhase.error;
+      _caseLinkError = 'No tienes permiso para vincular casos a esta requisa.';
+      notifyListeners();
+      return;
+    }
     if (isWorkingOffline) {
       _caseLinkSearchPhase = CaseLinkSearchPhase.error;
       _caseLinkError = 'La búsqueda de CUD requiere conexión.';
@@ -1201,6 +1386,12 @@ class RequisitionDetailViewModel extends ChangeNotifier {
   Future<void> searchParticipantUser() async {
     final query = _participantQuery.trim();
     if (query.length < 3 || _disposed) return;
+    if (!canManageParticipants) {
+      _participantSearchPhase = ParticipantSearchPhase.error;
+      _participantError = 'No tienes permiso para gestionar participantes.';
+      notifyListeners();
+      return;
+    }
     if (isWorkingOffline) {
       _participantSearchPhase = ParticipantSearchPhase.error;
       _participantError = 'La búsqueda de usuarios requiere conexión.';

@@ -3,9 +3,12 @@ import 'dart:math' as math;
 import 'package:file_cast/core/constants/complemento.dart';
 import 'package:file_cast/domain/models/acquisition.dart';
 import 'package:file_cast/domain/repositories/acquisition_repository.dart';
+import 'package:file_cast/domain/repositories/requisition_detail_repository.dart';
 import 'package:file_cast/domain/services/audio_playback_service.dart';
 import 'package:file_cast/domain/services/evidence_preview_service.dart';
+import 'package:file_cast/domain/policies/inspector_authorization_policy.dart';
 import 'package:file_cast/ui/core/navigation/route_args/mirror_route_args.dart';
+import 'package:file_cast/ui/core/navigation/app_route.dart';
 import 'package:file_cast/ui/core/theme/layout_tokens.dart';
 import 'package:file_cast/ui/core/widgets/evidence_preview_dialog.dart';
 import 'package:file_cast/ui/features/acquisition/mirror/view_models/mirror_view_model.dart';
@@ -15,9 +18,11 @@ import 'package:file_cast/ui/features/acquisition/mirror/widgets/mirror_diagnost
 import 'package:file_cast/ui/features/acquisition/mirror/widgets/mirror_evidence_fab.dart';
 import 'package:file_cast/ui/features/acquisition/mirror/widgets/mirror_evidence_pane.dart';
 import 'package:file_cast/ui/features/acquisition/mirror/widgets/mirror_status_overlay.dart';
+import 'package:file_cast/ui/features/auth/session/auth_session_controller.dart';
 import 'package:file_cast/ui/features/acquisition/shared/widgets/acquisition_subject_picker_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 class MirrorRoute extends StatelessWidget {
@@ -35,6 +40,11 @@ class MirrorRoute extends StatelessWidget {
   Widget build(BuildContext context) => ChangeNotifierProvider(
     create: (context) => MirrorViewModel(
       repository: context.read<AcquisitionRepository>(),
+      detailRepository: context.read<RequisitionDetailRepository>(),
+      authorization: InspectorAuthorizationPolicy.fromUser(
+        context.read<AuthSessionController>().user,
+      ),
+      actorId: context.read<AuthSessionController>().user?.id?.toString(),
       previewService: context.read<EvidencePreviewService>(),
       requisitionId: requisitionId,
       sessionId: sessionId,
@@ -53,6 +63,32 @@ class MirrorView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final viewModel = context.watch<MirrorViewModel>();
+    if (viewModel.authorizationDenied) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Adquisición no disponible')),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(AppSpace.l),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(viewModel.message ?? 'No tienes acceso a esta requisa.'),
+                const SizedBox(height: AppSpace.m),
+                FilledButton(
+                  onPressed: () => context.goNamed(
+                    AppRouteName.requisitionDetail,
+                    pathParameters: {
+                      'requisitionId': viewModel.requisitionId,
+                    },
+                  ),
+                  child: const Text('Volver'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     final compactWindow = MediaQuery.sizeOf(context).width < 600;
     return Scaffold(
       // Interactive sheets handle the keyboard inset; do not resize the

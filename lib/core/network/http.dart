@@ -605,12 +605,14 @@ dynamic _redactValue(dynamic value) {
 }
 
 bool _isSensitiveKey(String key) {
-  final normalized = key.toLowerCase();
+  final normalized = key.toLowerCase().replaceAll(RegExp(r'[_-]'), '');
   return normalized.contains('authorization') ||
       normalized.contains('token') ||
       normalized.contains('password') ||
+      normalized.contains('reason') ||
+      normalized.contains('motivo') ||
       normalized.contains('wrappedkey') ||
-      normalized.contains('clave_envuelta');
+      normalized.contains('claveenvuelta');
 }
 
 // casos de Error

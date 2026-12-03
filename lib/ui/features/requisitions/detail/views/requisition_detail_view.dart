@@ -30,6 +30,7 @@ import 'package:file_cast/ui/core/widgets/evidence_video_thumbnail.dart';
 import 'package:file_cast/ui/features/auth/session/auth_session_controller.dart';
 import 'package:file_cast/ui/features/requisitions/detail/view_models/requisition_detail_view_model.dart';
 import 'package:file_cast/ui/features/requisitions/detail/widgets/case_detail_sheet.dart';
+import 'package:file_cast/ui/features/requisitions/detail/widgets/administrative_evidence_access_reason_sheet.dart';
 import 'package:file_cast/ui/features/requisitions/detail/widgets/evidence_information_sheet.dart';
 import 'package:file_cast/ui/features/requisitions/detail/widgets/import_evidence_preview_dialog.dart';
 import 'package:file_cast/ui/features/requisitions/detail/widgets/participant_role_dropdown.dart';
@@ -58,35 +59,52 @@ class RequisitionDetailRoute extends StatelessWidget {
   final String requisitionId;
 
   @override
-  Widget build(BuildContext context) => ChangeNotifierProvider(
-    create: (context) => RequisitionDetailViewModel(
-      repository: context.read<RequisitionDetailRepository>(),
-      requisitionRepository: context.read<RequisitionRepository>(),
-      creationRepository: context.read<RequisitionCreationRepository>(),
-      previewService: context.read<EvidencePreviewService>(),
-      connectivity: context.read<ConnectivityRepository>(),
-      requisitionId: requisitionId,
-      currentActorId: context
-          .read<AuthSessionController>()
-          .user
-          ?.id
-          ?.toString(),
-      currentActorName: context
-          .read<AuthSessionController>()
-          .user
-          ?.nombreCompleto,
-      permissions:
-          context
+  Widget build(BuildContext context) =>
+      ChangeNotifierProxyProvider<
+        AuthSessionController,
+        RequisitionDetailViewModel
+      >(
+        create: (context) => RequisitionDetailViewModel(
+          repository: context.read<RequisitionDetailRepository>(),
+          requisitionRepository: context.read<RequisitionRepository>(),
+          creationRepository: context.read<RequisitionCreationRepository>(),
+          previewService: context.read<EvidencePreviewService>(),
+          connectivity: context.read<ConnectivityRepository>(),
+          requisitionId: requisitionId,
+          currentActorId: context
               .read<AuthSessionController>()
               .user
-              ?.permisos
-              ?.whereType<String>()
-              .map((permission) => permission.trim().toUpperCase())
-              .toSet() ??
-          const <String>{},
-    )..load(),
-    child: const _RequisitionDetailConnector(),
-  );
+              ?.id
+              ?.toString(),
+          currentActorName: context
+              .read<AuthSessionController>()
+              .user
+              ?.nombreCompleto,
+          permissions:
+              context
+                  .read<AuthSessionController>()
+                  .user
+                  ?.permisos
+                  ?.whereType<String>()
+                  .map((permission) => permission.trim().toUpperCase())
+                  .toSet() ??
+              const <String>{},
+          roles:
+              context
+                  .read<AuthSessionController>()
+                  .user
+                  ?.roles
+                  ?.whereType<String>()
+                  .map((role) => role.trim().toUpperCase())
+                  .toSet() ??
+              const <String>{},
+        )..load(),
+        update: (_, session, viewModel) {
+          viewModel!.updateAuthorization(session.user);
+          return viewModel;
+        },
+        child: const _RequisitionDetailConnector(),
+      );
 }
 
 class _RequisitionDetailConnector extends StatelessWidget {
@@ -126,19 +144,6 @@ class _RequisitionDetailConnector extends StatelessWidget {
     return RequisitionDetailView(
       viewModel: viewModel,
       detail: viewModel.detail!,
-      canDelete:
-          context.watch<AuthSessionController>().user?.permisos?.any(
-            (permission) =>
-                permission?.trim().toUpperCase() == 'REQUISAS_ELIMINAR',
-          ) ??
-          false,
-      canRevokeAccess:
-          context.watch<AuthSessionController>().user?.permisos?.any(
-            (permission) =>
-                permission?.trim().toUpperCase() ==
-                'REQUISAS_GESTIONAR_ACCESOS',
-          ) ??
-          false,
     );
   }
 }
@@ -147,15 +152,11 @@ class RequisitionDetailView extends StatefulWidget {
   const RequisitionDetailView({
     required this.viewModel,
     required this.detail,
-    required this.canDelete,
-    required this.canRevokeAccess,
     super.key,
   });
 
   final RequisitionDetailViewModel viewModel;
   final RequisitionDetail detail;
-  final bool canDelete;
-  final bool canRevokeAccess;
 
   @override
   State<RequisitionDetailView> createState() => _RequisitionDetailViewState();
@@ -197,7 +198,7 @@ class _RequisitionDetailViewState extends State<RequisitionDetailView> {
             canAddParticipant: viewModel.canManageParticipants,
             canFinalize: viewModel.canFinalize,
             canLinkCase: viewModel.canLinkCase,
-            canDelete: widget.canDelete && viewModel.canDeleteRequisition,
+            canDelete: viewModel.canDeleteRequisition,
             onViewCase: () => _showCaseDetail(context),
             onAddParticipant: () => _showParticipantForm(context),
             onFinalize: () => _finalize(context),
@@ -265,63 +266,83 @@ class _RequisitionDetailViewState extends State<RequisitionDetailView> {
                           MediaQuery.viewPaddingOf(context).bottom,
                     ),
                     children: [
-                      _SummaryFooter(
-                        sessionsLabel: '${detail.sessions.length} sesiones',
-                        evidenceLabel: viewModel.failedEvidenceCount > 0
-                            ? 'Evidencias con errores'
-                            : viewModel.pendingEvidenceCount > 0
-                            ? 'Evidencias pendientes'
-                            : 'Evidencias sincronizadas',
-                        uploadProgress: viewModel.uploadProgress,
-                        offlineSyncProgress: viewModel.offlineSyncProgress,
-                        offlineSyncError: viewModel.offlineSyncError,
-                        offlineSyncErrors: viewModel.offlineSyncErrors,
-                        isImporting: viewModel.isImporting,
-                        isSyncing: viewModel.isSyncing,
-                        isOfflineSyncing: viewModel.isOfflineSyncing,
-                        offlineAvailableCount:
-                            viewModel.offlineEvidenceAvailableCount,
-                        offlineTotalCount: viewModel.offlineEvidenceTotalCount,
-                        pendingCount: viewModel.pendingEvidenceCount,
-                        failedCount: viewModel.failedEvidenceCount,
-                        onRetry: viewModel.retryPendingEvidence,
-                        onCancelUpload: viewModel.cancelPendingEvidenceSync,
-                        isCancellingUpload: viewModel.isCancellingUpload,
-                        onSyncOffline: viewModel.syncEvidenceForOffline,
-                        networkAvailable: !viewModel.isWorkingOffline,
-                        pendingEvidence: viewModel.pendingEvidence,
-                        onViewPending: () => _showPendingEvidence(context),
-                      ),
-                      const SizedBox(height: AppSpace.m),
-                      _EvidenceTotals(categories: categories),
-                      for (final category in categories) ...[
-                        const SizedBox(height: AppSpace.m),
-                        _EvidenceSection(
-                          summary: category,
-                          decryptionService: decryptionService,
-                          onOpenEvidence: (evidence) =>
-                              _showEvidencePreview(context, evidence),
-                          onInfoEvidence: (evidence) =>
-                              _showEvidenceInformation(context, evidence),
-                          canDeleteEvidence: viewModel.canDeleteEvidence,
-                          isDeletingEvidence: viewModel.isDeletingEvidence,
-                          onDeleteEvidence: (evidence) =>
-                              _deleteEvidence(context, evidence),
-                          canUploadEvidence: viewModel.canUploadEvidence,
-                          isUploadingEvidence: viewModel.isUploadingEvidence,
-                          onUploadEvidence: (evidence) =>
-                              _uploadEvidence(context, evidence),
-                          onRenameEvidence: (evidence) =>
-                              _renameEvidence(context, evidence),
-                          onAnchorEvidence: (evidence) =>
-                              _anchorEvidence(context, evidence),
-                          canEditEvidence: viewModel.canEditEvidence,
-                          showSubjectInfo: detail.requisition.cud != null,
-                          onShowAll: () => _showEvidenceCategory(
-                            category.category,
-                          ),
+                      if (viewModel.canViewEvidence)
+                        _SummaryFooter(
+                          sessionsLabel: '${detail.sessions.length} sesiones',
+                          evidenceLabel: viewModel.failedEvidenceCount > 0
+                              ? 'Evidencias con errores'
+                              : viewModel.pendingEvidenceCount > 0
+                              ? 'Evidencias pendientes'
+                              : 'Evidencias sincronizadas',
+                          uploadProgress: viewModel.uploadProgress,
+                          offlineSyncProgress: viewModel.offlineSyncProgress,
+                          offlineSyncError: viewModel.offlineSyncError,
+                          offlineSyncErrors: viewModel.offlineSyncErrors,
+                          isImporting: viewModel.isImporting,
+                          isSyncing: viewModel.isSyncing,
+                          isOfflineSyncing: viewModel.isOfflineSyncing,
+                          offlineAvailableCount:
+                              viewModel.canCacheEvidenceOffline
+                              ? viewModel.offlineEvidenceAvailableCount
+                              : 0,
+                          offlineTotalCount: viewModel.canCacheEvidenceOffline
+                              ? viewModel.offlineEvidenceTotalCount
+                              : 0,
+                          pendingCount: viewModel.isSupervisor
+                              ? 0
+                              : viewModel.pendingEvidenceCount,
+                          failedCount: viewModel.isSupervisor
+                              ? 0
+                              : viewModel.failedEvidenceCount,
+                          onRetry: viewModel.retryPendingEvidence,
+                          onCancelUpload: viewModel.cancelPendingEvidenceSync,
+                          isCancellingUpload: viewModel.isCancellingUpload,
+                          onSyncOffline: viewModel.canCacheEvidenceOffline
+                              ? viewModel.syncEvidenceForOffline
+                              : () {},
+                          networkAvailable: !viewModel.isWorkingOffline,
+                          pendingEvidence: viewModel.isSupervisor
+                              ? const []
+                              : viewModel.pendingEvidence,
+                          onViewPending: viewModel.isSupervisor
+                              ? () {}
+                              : () => _showPendingEvidence(context),
                         ),
+                      if (viewModel.canViewEvidence) ...[
+                        const SizedBox(height: AppSpace.m),
+                        _EvidenceTotals(categories: categories),
                       ],
+                      if (viewModel.canViewEvidence)
+                        for (final category in categories) ...[
+                          const SizedBox(height: AppSpace.m),
+                          _EvidenceSection(
+                            summary: category,
+                            decryptionService: decryptionService,
+                            showEncryptedThumbnails:
+                                !viewModel.requiresAdministrativeEvidenceReason,
+                            onOpenEvidence: (evidence) =>
+                                _showEvidencePreview(context, evidence),
+                            onInfoEvidence: (evidence) =>
+                                _showEvidenceInformation(context, evidence),
+                            canDeleteEvidence: viewModel.canDeleteEvidence,
+                            isDeletingEvidence: viewModel.isDeletingEvidence,
+                            onDeleteEvidence: (evidence) =>
+                                _deleteEvidence(context, evidence),
+                            canUploadEvidence: viewModel.canUploadEvidence,
+                            isUploadingEvidence: viewModel.isUploadingEvidence,
+                            onUploadEvidence: (evidence) =>
+                                _uploadEvidence(context, evidence),
+                            onRenameEvidence: (evidence) =>
+                                _renameEvidence(context, evidence),
+                            onAnchorEvidence: (evidence) =>
+                                _anchorEvidence(context, evidence),
+                            canEditEvidence: viewModel.canEditEvidence,
+                            showSubjectInfo: detail.requisition.cud != null,
+                            onShowAll: () => _showEvidenceCategory(
+                              category.category,
+                            ),
+                          ),
+                        ],
                     ],
                   ),
                 ),
@@ -361,6 +382,8 @@ class _RequisitionDetailViewState extends State<RequisitionDetailView> {
                           '${category.items.length} elementos · ${category.totalSizeLabel}',
                       evidence: category.items,
                       decryptionService: decryptionService,
+                      showEncryptedThumbnails:
+                          !viewModel.requiresAdministrativeEvidenceReason,
                       onOpenEvidence: (evidence) =>
                           _showEvidencePreview(context, evidence),
                       onInfoEvidence: (evidence) =>
@@ -669,10 +692,8 @@ class _RequisitionDetailViewState extends State<RequisitionDetailView> {
               currentActorId: viewModel.currentActorId,
               canManageRoles:
                   viewModel.canManageParticipants && changingActorIds.isEmpty,
-              canRevokeAccess:
-                  widget.canRevokeAccess &&
-                  !viewModel.isWorkingOffline &&
-                  (viewModel.isCurrentActorOwner || viewModel.canManageAll) &&
+              canRevokeAccess: (participant) =>
+                  viewModel.canRevokeParticipant(participant) &&
                   changingActorIds.isEmpty,
               changingActorIds: changingActorIds,
               roleErrors: viewModel.participantRoleErrors,
@@ -730,13 +751,53 @@ class _RequisitionDetailViewState extends State<RequisitionDetailView> {
   Future<void> _showEvidencePreview(
     BuildContext context,
     RequisitionEvidence evidence,
-  ) => showEvidencePreviewDialog(
-    context: context,
-    evidence: evidence,
-    prepare: () => viewModel.prepareEvidencePreview(evidence),
-    disposePreview: viewModel.disposeEvidencePreview,
-    audioPlaybackService: context.read<AudioPlaybackService>(),
-  );
+  ) async {
+    if (!viewModel.canViewEvidence) return;
+    if (evidence.encrypted && !viewModel.canReadEncryptedEvidence) {
+      await showAppErrorBottomSheet(
+        context,
+        'Tu perfil puede consultar los metadatos, pero el backend todavía no habilita las claves de lectura para este perfil.',
+      );
+      return;
+    }
+    String? administrativeReason;
+    if (evidence.encrypted &&
+        evidence.isBackendRecord &&
+        viewModel.requiresAdministrativeEvidenceReason) {
+      administrativeReason = await showAppModalBottomSheet<String>(
+        context: context,
+        enableDrag: false,
+        useSafeArea: true,
+        maxWidth: 560,
+        builder: (_) => const AdministrativeEvidenceAccessReasonSheet(),
+      );
+      if (!context.mounted || administrativeReason == null) return;
+    }
+    var previewRouteOpen = true;
+    void closeWhenAccessIsLost() {
+      if (!previewRouteOpen || !context.mounted) return;
+      if (!viewModel.canViewEvidence || viewModel.detail == null) {
+        Navigator.of(context).pop();
+      }
+    }
+
+    viewModel.addListener(closeWhenAccessIsLost);
+    try {
+      await showEvidencePreviewDialog(
+        context: context,
+        evidence: evidence,
+        prepare: () => viewModel.prepareEvidencePreview(
+          evidence,
+          administrativeReason: administrativeReason,
+        ),
+        disposePreview: viewModel.disposeEvidencePreview,
+        audioPlaybackService: context.read<AudioPlaybackService>(),
+      );
+    } finally {
+      previewRouteOpen = false;
+      viewModel.removeListener(closeWhenAccessIsLost);
+    }
+  }
 
   Future<void> _showEvidenceInformation(
     BuildContext context,
@@ -2926,6 +2987,7 @@ class _EvidenceSection extends StatelessWidget {
     required this.summary,
     required this.onShowAll,
     required this.decryptionService,
+    this.showEncryptedThumbnails = true,
     required this.onOpenEvidence,
     required this.onInfoEvidence,
     required this.canDeleteEvidence,
@@ -2943,6 +3005,7 @@ class _EvidenceSection extends StatelessWidget {
   final EvidenceCategorySummary summary;
   final VoidCallback onShowAll;
   final EvidenceDecryptionService decryptionService;
+  final bool showEncryptedThumbnails;
   final ValueChanged<RequisitionEvidence> onOpenEvidence;
   final ValueChanged<RequisitionEvidence> onInfoEvidence;
   final bool Function(RequisitionEvidence) canDeleteEvidence;
@@ -3010,6 +3073,7 @@ class _EvidenceSection extends StatelessWidget {
                   key: ValueKey(visible[index].id),
                   evidence: visible[index],
                   decryptionService: decryptionService,
+                  showEncryptedThumbnail: showEncryptedThumbnails,
                   onOpen: () => onOpenEvidence(visible[index]),
                   onInfo: () => onInfoEvidence(visible[index]),
                   onDelete: canDeleteEvidence(visible[index])
@@ -3044,6 +3108,7 @@ class _EvidencePreview extends StatelessWidget {
     required this.evidence,
     required this.decryptionService,
     required this.onOpen,
+    this.showEncryptedThumbnail = true,
     this.onDelete,
     this.onUpload,
     this.onRename,
@@ -3056,6 +3121,7 @@ class _EvidencePreview extends StatelessWidget {
   });
   final RequisitionEvidence evidence;
   final EvidenceDecryptionService decryptionService;
+  final bool showEncryptedThumbnail;
   final VoidCallback onOpen;
   final VoidCallback? onDelete;
   final VoidCallback? onUpload;
@@ -3099,7 +3165,8 @@ class _EvidencePreview extends StatelessWidget {
                   borderRadius: BorderRadius.circular(AppRadius.s),
                 ),
                 child: evidence.type == RequisitionEvidenceType.image
-                    ? evidence.localPath != null
+                    ? evidence.localPath != null &&
+                              (!evidence.encrypted || showEncryptedThumbnail)
                           ? EvidenceThumbnail(
                               localPath: evidence.localPath,
                               evidenceId: evidence.id,
@@ -3119,7 +3186,9 @@ class _EvidencePreview extends StatelessWidget {
                           : imageFallback
                     : evidence.type == RequisitionEvidenceType.video
                     ? EvidenceVideoThumbnail(
-                        localPath: evidence.localPath,
+                        localPath: evidence.encrypted && !showEncryptedThumbnail
+                            ? null
+                            : evidence.localPath,
                         evidenceId: evidence.id,
                         fileName: evidence.name,
                         wrappedKey: evidence.wrappedKey,
@@ -3435,6 +3504,7 @@ class _AllEvidenceSheet extends StatelessWidget {
     required this.subtitle,
     required this.evidence,
     required this.decryptionService,
+    this.showEncryptedThumbnails = true,
     required this.onOpenEvidence,
     required this.onInfoEvidence,
     required this.canDeleteEvidence,
@@ -3459,6 +3529,7 @@ class _AllEvidenceSheet extends StatelessWidget {
   final String subtitle;
   final List<RequisitionEvidence> evidence;
   final EvidenceDecryptionService decryptionService;
+  final bool showEncryptedThumbnails;
   final ValueChanged<RequisitionEvidence> onOpenEvidence;
   final ValueChanged<RequisitionEvidence> onInfoEvidence;
   final bool Function(RequisitionEvidence) canDeleteEvidence;
@@ -3547,6 +3618,7 @@ class _AllEvidenceSheet extends StatelessWidget {
                                 key: ValueKey(evidence[index].id),
                                 evidence: evidence[index],
                                 decryptionService: decryptionService,
+                                showEncryptedThumbnail: showEncryptedThumbnails,
                                 onDelete: canDeleteEvidence(evidence[index])
                                     ? () {
                                         _closeAndRun(

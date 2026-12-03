@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:file_cast/domain/models/acquisition.dart';
 import 'package:file_cast/domain/models/requisition_detail.dart';
+import 'package:file_cast/domain/policies/inspector_authorization_policy.dart';
 import 'package:file_cast/domain/repositories/acquisition_repository.dart';
 import 'package:flutter/foundation.dart';
 
@@ -19,9 +20,12 @@ final class FileBreadcrumb {
 class FileTransferViewModel extends ChangeNotifier {
   FileTransferViewModel({
     required AcquisitionRepository repository,
+    required InspectorAuthorizationPolicy authorization,
+    required this.actorId,
     required this.requisitionId,
     required this.sessionId,
-  }) : _repository = repository;
+  }) : _repository = repository,
+       _authorization = authorization;
 
   static const maxBatchFiles = 200;
 
@@ -70,6 +74,8 @@ class FileTransferViewModel extends ChangeNotifier {
   );
 
   final AcquisitionRepository _repository;
+  final InspectorAuthorizationPolicy _authorization;
+  final String? actorId;
   final String requisitionId;
   final String sessionId;
   StreamSubscription<FileTransferProgress>? _progressSubscription;
@@ -218,14 +224,26 @@ class FileTransferViewModel extends ChangeNotifier {
   }
 
   Future<void> initialize() async {
-    _progressSubscription = _repository.fileTransferProgress.listen(
-      _handleProgress,
-    );
-    _deviceSubscription = _repository.deviceChanges.listen((_) {
-      unawaited(_verifyConnection());
-    });
     try {
       _detail = await _repository.getRequisitionDetail(requisitionId);
+      if (!_authorization.canAcquire(
+        participants: _detail!.participants,
+        actorId: actorId,
+        status: _detail!.requisition.status,
+      )) {
+        _detail = null;
+        _phase = FileBrowserPhase.error;
+        _message =
+            'No tienes acceso para transferir evidencias en esta requisa.';
+        _safeNotify();
+        return;
+      }
+      _progressSubscription = _repository.fileTransferProgress.listen(
+        _handleProgress,
+      );
+      _deviceSubscription = _repository.deviceChanges.listen((_) {
+        unawaited(_verifyConnection());
+      });
       _connection = await _repository.activeConnection(
         requisitionId: requisitionId,
         sessionId: sessionId,

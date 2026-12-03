@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:file_cast/core/notifications/local_notification_service.dart';
 import 'package:file_cast/core/theme/theme_dark.dart';
 import 'package:file_cast/core/theme/theme_light.dart';
+import 'package:file_cast/domain/repositories/connectivity_repository.dart';
 import 'package:file_cast/ui/core/navigation/app_route.dart';
 import 'package:file_cast/ui/core/theme/layout_tokens.dart';
 import 'package:file_cast/ui/core/theme/theme_controller.dart';
@@ -21,22 +22,39 @@ class App extends StatefulWidget {
   State<App> createState() => _AppState();
 }
 
-class _AppState extends State<App> {
+class _AppState extends State<App> with WidgetsBindingObserver {
   StreamSubscription<LocalNotificationPayload>? _notificationSubscription;
+  StreamSubscription<ConnectivityStatus>? _connectivitySubscription;
   LocalNotificationPayload? _pendingPayload;
   bool _pendingNavigationScheduled = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     final notifications = context.read<LocalNotificationService>();
     final session = context.read<AuthSessionController>();
     session.addListener(_tryOpenPendingPayload);
+    _connectivitySubscription = context
+        .read<ConnectivityRepository>()
+        .changes
+        .listen((status) {
+          if (status == ConnectivityStatus.online) {
+            unawaited(session.refreshProfile());
+          }
+        });
     _notificationSubscription = notifications.clicks.listen((payload) {
       _pendingPayload = payload;
       _tryOpenPendingPayload();
     });
     unawaited(_initializeNotifications(notifications));
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(context.read<AuthSessionController>().refreshProfile());
+    }
   }
 
   Future<void> _initializeNotifications(
@@ -70,10 +88,12 @@ class _AppState extends State<App> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     context.read<AuthSessionController>().removeListener(
       _tryOpenPendingPayload,
     );
     _notificationSubscription?.cancel();
+    _connectivitySubscription?.cancel();
     super.dispose();
   }
 

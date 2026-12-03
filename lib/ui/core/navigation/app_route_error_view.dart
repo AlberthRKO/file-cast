@@ -6,10 +6,12 @@ import 'package:go_router/go_router.dart';
 class AppRouteErrorView extends StatelessWidget {
   const AppRouteErrorView({
     required this.message,
+    this.showRequisitionsAction = true,
     super.key,
   });
 
   final String message;
+  final bool showRequisitionsAction;
 
   @override
   Widget build(BuildContext context) {
@@ -42,10 +44,12 @@ class AppRouteErrorView extends StatelessWidget {
                     textAlign: TextAlign.center,
                   ),
                   const SizedBox(height: AppSpace.l),
-                  FilledButton(
-                    onPressed: () => context.goNamed(AppRouteName.requisitions),
-                    child: const Text('Ir a requisas'),
-                  ),
+                  if (showRequisitionsAction)
+                    FilledButton(
+                      onPressed: () =>
+                          context.goNamed(AppRouteName.requisitions),
+                      child: const Text('Ir a requisas'),
+                    ),
                 ],
               ),
             ),

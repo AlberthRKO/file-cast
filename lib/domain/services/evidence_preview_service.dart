@@ -13,7 +13,10 @@ final class PreparedEvidencePreview {
 }
 
 abstract interface class EvidencePreviewService {
-  Future<PreparedEvidencePreview> prepare(RequisitionEvidence evidence);
+  Future<PreparedEvidencePreview> prepare(
+    RequisitionEvidence evidence, {
+    String? administrativeReason,
+  });
 
   Future<void> disposePreview(PreparedEvidencePreview preview);
 }

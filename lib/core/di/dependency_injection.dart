@@ -41,6 +41,7 @@ import 'package:file_cast/domain/repositories/connectivity_repository.dart';
 import 'package:file_cast/domain/repositories/requisition_creation_repository.dart';
 import 'package:file_cast/domain/repositories/requisition_detail_repository.dart';
 import 'package:file_cast/domain/repositories/requisition_repository.dart';
+import 'package:file_cast/domain/policies/inspector_authorization_policy.dart';
 import 'package:file_cast/domain/services/evidence_decryption_service.dart';
 import 'package:file_cast/domain/services/evidence_image_thumbnail_service.dart';
 import 'package:file_cast/domain/services/audio_playback_service.dart';
@@ -195,20 +196,42 @@ class DependencyInjection {
           crypto: crypto,
         ),
       ),
-      ProxyProvider4<
+      ProxyProvider5<
         RequisitionService,
         RequisitionDetailService,
         LocalEvidenceDatabaseService,
         ConnectivityRepository,
+        AuthSessionController,
         RequisitionRepository
       >(
-        update: (_, service, detailService, database, connectivity, previous) =>
-            OfflineFirstRequisitionRepository(
-              remote: service,
-              detailService: detailService,
-              local: database,
-              connectivity: connectivity,
-            ),
+        update:
+            (
+              _,
+              service,
+              detailService,
+              database,
+              connectivity,
+              session,
+              previous,
+            ) {
+              final repository = previous is OfflineFirstRequisitionRepository
+                  ? previous
+                  : OfflineFirstRequisitionRepository(
+                      remote: service,
+                      detailService: detailService,
+                      local: database,
+                      connectivity: connectivity,
+                    );
+              final authorization = InspectorAuthorizationPolicy.fromUser(
+                session.user,
+              );
+              repository.updateAuthorization(
+                canReadAll: authorization.canReadAll,
+                allowParticipatedOffline: !authorization.isSupervisor,
+                actorId: session.user?.id?.toString(),
+              );
+              return repository;
+            },
       ),
       Provider<InspectorDeviceMetadataService>(
         create: (_) => InspectorDeviceMetadataService(),
@@ -244,36 +267,30 @@ class DependencyInjection {
             ),
       ),
       Provider<LocationService>(create: (_) => const LocationService()),
-      ProxyProvider6<
-        Http,
-        LocalEvidenceDatabaseService,
-        EvidenceCryptoService,
-        EvidenceKeyExchangeService,
-        LocalNotificationService,
-        EvidenceBackgroundSyncService,
-        EvidenceSyncService
-      >(
-        update:
-            (
-              context,
-              http,
-              database,
-              crypto,
-              keyExchange,
-              notifications,
-              backgroundScheduler,
-              previous,
-            ) =>
-                previous ??
-                (EvidenceSyncService(
-                  http: http,
-                  database: database,
-                  crypto: crypto,
-                  keyExchange: keyExchange,
-                  notifications: notifications,
-                  backgroundScheduler: backgroundScheduler,
-                  connectivity: context.read<ConnectivityRepository>(),
-                )..start()),
+      ProxyProvider<AuthSessionController, EvidenceSyncService>(
+        update: (context, session, previous) {
+          final service =
+              previous ??
+              EvidenceSyncService(
+                http: context.read<Http>(),
+                database: context.read<LocalEvidenceDatabaseService>(),
+                crypto: context.read<EvidenceCryptoService>(),
+                keyExchange: context.read<EvidenceKeyExchangeService>(),
+                notifications: context.read<LocalNotificationService>(),
+                backgroundScheduler: context
+                    .read<EvidenceBackgroundSyncService>(),
+                connectivity: context.read<ConnectivityRepository>(),
+              );
+          final authorization = InspectorAuthorizationPolicy.fromUser(
+            session.user,
+          );
+          service.updateAuthorization(
+            isAuthenticated: session.isAuthenticated,
+            canUploadEvidence: authorization.canUploadEvidence,
+          );
+          if (previous == null) service.start();
+          return service;
+        },
       ),
       ProxyProvider6<
         Http,
@@ -305,35 +322,32 @@ class DependencyInjection {
                   backgroundScheduler: backgroundScheduler,
                 ),
       ),
-      ProxyProvider6<
-        RequisitionDetailService,
-        EvidencePickerService,
-        EvidenceCryptoService,
-        LocalEvidenceDatabaseService,
-        EvidenceSyncService,
-        EvidenceKeyExchangeService,
-        RequisitionDetailRepository
-      >(
-        update:
-            (
-              context,
-              detailService,
-              picker,
-              crypto,
-              database,
-              syncService,
-              keyExchange,
-              previous,
-            ) => RemoteRequisitionDetailRepository(
-              detailService: detailService,
-              pickerService: picker,
-              cryptoService: crypto,
-              database: database,
-              syncService: syncService,
-              keyExchange: keyExchange,
-              connectivity: context.read<ConnectivityRepository>(),
-              offlineSyncService: context.read<EvidenceOfflineSyncService>(),
-            ),
+      ProxyProvider<AuthSessionController, RequisitionDetailRepository>(
+        update: (context, session, previous) {
+          final repository = previous is RemoteRequisitionDetailRepository
+              ? previous
+              : RemoteRequisitionDetailRepository(
+                  detailService: context.read<RequisitionDetailService>(),
+                  pickerService: context.read<EvidencePickerService>(),
+                  cryptoService: context.read<EvidenceCryptoService>(),
+                  database: context.read<LocalEvidenceDatabaseService>(),
+                  syncService: context.read<EvidenceSyncService>(),
+                  keyExchange: context.read<EvidenceKeyExchangeService>(),
+                  connectivity: context.read<ConnectivityRepository>(),
+                  offlineSyncService: context
+                      .read<EvidenceOfflineSyncService>(),
+                );
+          final authorization = InspectorAuthorizationPolicy.fromUser(
+            session.user,
+          );
+          repository.updateAuthorization(
+            actorId: session.user?.id?.toString(),
+            canReadAll: authorization.canReadAll,
+            canReadEncryptedEvidence: authorization.canReadEncryptedEvidence,
+            allowParticipatedOffline: !authorization.isSupervisor,
+          );
+          return repository;
+        },
       ),
       ProxyProvider<Http, RequisitionCreationService>(
         update: (_, http, previous) => RequisitionCreationService(http: http),

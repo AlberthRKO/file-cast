@@ -26,8 +26,9 @@ class RemoteEvidencePreviewService implements EvidencePreviewService {
 
   @override
   Future<PreparedEvidencePreview> prepare(
-    RequisitionEvidence evidence,
-  ) async {
+    RequisitionEvidence evidence, {
+    String? administrativeReason,
+  }) async {
     var path = evidence.localPath;
     if (path != null && !await File(path).exists()) path = null;
     var isTemporary = false;
@@ -35,22 +36,36 @@ class RemoteEvidencePreviewService implements EvidencePreviewService {
     var resolvedWrapAlgorithm = EvidenceCryptoService.localKeyWrapAlgorithm;
 
     if (evidence.encrypted) {
-      resolvedWrappedKey = evidence.wrappedKey;
-      if (resolvedWrappedKey == null || resolvedWrappedKey.isEmpty) {
-        resolvedWrappedKey = evidence.remoteWrappedKey;
-        resolvedWrapAlgorithm =
-            evidence.remoteWrapAlgorithm ??
-            EvidenceCryptoService.deviceKeyAlgorithm;
-      }
-      if (resolvedWrappedKey == null || resolvedWrappedKey.isEmpty) {
+      if (administrativeReason != null) {
         final requisitionId = evidence.requisitionId;
-        if (requisitionId != null && requisitionId.isNotEmpty) {
-          resolvedWrappedKey = await _localWrappedKey(
-            requisitionId: requisitionId,
-            evidenceId: evidence.id,
-          );
-          if (resolvedWrappedKey != null && resolvedWrappedKey.isNotEmpty) {
-            resolvedWrapAlgorithm = EvidenceCryptoService.localKeyWrapAlgorithm;
+        if (requisitionId == null || requisitionId.isEmpty) {
+          throw StateError('La evidencia no está vinculada a una requisa.');
+        }
+        resolvedWrappedKey = await _localWrappedKey(
+          requisitionId: requisitionId,
+          evidenceId: evidence.id,
+          administrativeReason: administrativeReason,
+        );
+        resolvedWrapAlgorithm = EvidenceCryptoService.localKeyWrapAlgorithm;
+      } else {
+        resolvedWrappedKey = evidence.wrappedKey;
+        if (resolvedWrappedKey == null || resolvedWrappedKey.isEmpty) {
+          resolvedWrappedKey = evidence.remoteWrappedKey;
+          resolvedWrapAlgorithm =
+              evidence.remoteWrapAlgorithm ??
+              EvidenceCryptoService.deviceKeyAlgorithm;
+        }
+        if (resolvedWrappedKey == null || resolvedWrappedKey.isEmpty) {
+          final requisitionId = evidence.requisitionId;
+          if (requisitionId != null && requisitionId.isNotEmpty) {
+            resolvedWrappedKey = await _localWrappedKey(
+              requisitionId: requisitionId,
+              evidenceId: evidence.id,
+            );
+            if (resolvedWrappedKey != null && resolvedWrappedKey.isNotEmpty) {
+              resolvedWrapAlgorithm =
+                  EvidenceCryptoService.localKeyWrapAlgorithm;
+            }
           }
         }
       }
@@ -152,10 +167,12 @@ class RemoteEvidencePreviewService implements EvidencePreviewService {
   Future<String?> _localWrappedKey({
     required String requisitionId,
     required String evidenceId,
+    String? administrativeReason,
   }) async {
     final envelope = await _keyExchange.getEnvelope(
       requisitionId: requisitionId,
       evidenceId: evidenceId,
+      administrativeReason: administrativeReason,
     );
     if (envelope == null) return null;
     return _crypto.rewrapRequisitionDataKeyForLocalVault(

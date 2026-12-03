@@ -19,6 +19,7 @@ class RequisitionListHeader extends StatelessWidget {
     required this.isRefreshing,
     required this.filtersActive,
     this.identityLabel = 'C.I. — · ID —',
+    this.globalScopeLabel,
     this.userName = 'Usuario',
     super.key,
   });
@@ -33,6 +34,7 @@ class RequisitionListHeader extends StatelessWidget {
   final bool isRefreshing;
   final bool filtersActive;
   final String identityLabel;
+  final String? globalScopeLabel;
   final String userName;
 
   @override
@@ -65,6 +67,7 @@ class RequisitionListHeader extends StatelessWidget {
                   _IdentityRow(
                     compact: compact,
                     identityLabel: identityLabel,
+                    globalScopeLabel: globalScopeLabel,
                     userName: userName,
                     onSettings: onSettings,
                   ),
@@ -136,12 +139,14 @@ class _IdentityRow extends StatelessWidget {
   const _IdentityRow({
     required this.compact,
     required this.identityLabel,
+    required this.globalScopeLabel,
     required this.userName,
     required this.onSettings,
   });
 
   final bool compact;
   final String identityLabel;
+  final String? globalScopeLabel;
   final String userName;
   final VoidCallback onSettings;
 
@@ -169,11 +174,20 @@ class _IdentityRow extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                identityLabel,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.labelSmall,
+              Wrap(
+                spacing: AppSpace.xs,
+                runSpacing: 2,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    identityLabel,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelSmall,
+                  ),
+                  if (globalScopeLabel != null)
+                    _GlobalScopeBadge(label: globalScopeLabel!),
+                ],
               ),
               Text(
                 userName,
@@ -188,6 +202,38 @@ class _IdentityRow extends StatelessWidget {
         ),
         _SettingsButton(onTap: onSettings),
       ],
+    );
+  }
+}
+
+class _GlobalScopeBadge extends StatelessWidget {
+  const _GlobalScopeBadge({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: theme.colorScheme.tertiaryContainer,
+        borderRadius: BorderRadius.circular(AppRadius.pill),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpace.xs,
+          vertical: 2,
+        ),
+        child: Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: theme.textTheme.labelSmall?.copyWith(
+            color: theme.colorScheme.onTertiaryContainer,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
     );
   }
 }

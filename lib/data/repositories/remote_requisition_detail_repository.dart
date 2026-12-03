@@ -10,6 +10,7 @@ import 'package:file_cast/data/services/evidence_sync_service.dart';
 import 'package:file_cast/data/services/local_evidence_database_service.dart';
 import 'package:file_cast/data/services/remote_request_exception.dart';
 import 'package:file_cast/data/services/requisition_detail_service.dart';
+import 'package:file_cast/domain/errors/requisition_access_revoked_exception.dart';
 import 'package:file_cast/domain/models/evidence_offline_sync.dart';
 import 'package:file_cast/domain/models/evidence_upload_progress.dart';
 import 'package:file_cast/domain/models/requisition.dart';
@@ -49,7 +50,12 @@ class RemoteRequisitionDetailRepository implements RequisitionDetailRepository {
   final Map<String, RequisitionDetail> _cachedRemoteDetails = {};
   final Map<String, Set<String>> _deletedEvidenceIds = {};
   final Map<String, Future<void>> _keySharingInFlight = {};
+  final Set<String> _accessDeniedIds = <String>{};
   String? _memoryAccountId;
+  String? _actorId;
+  bool _canReadAll = false;
+  bool _canReadEncryptedEvidence = false;
+  bool _allowParticipatedOffline = false;
   final EvidencePickerService _pickerService;
   final EvidenceCryptoService? _cryptoService;
   final LocalEvidenceDatabaseService? _database;
@@ -98,6 +104,52 @@ class RemoteRequisitionDetailRepository implements RequisitionDetailRepository {
     _cachedLocalEvidence.remove(requisitionId);
     _imported.remove(requisitionId);
     _deletedEvidenceIds.remove(requisitionId);
+  }
+
+  void updateAuthorization({
+    required String? actorId,
+    required bool canReadAll,
+    required bool canReadEncryptedEvidence,
+    required bool allowParticipatedOffline,
+  }) {
+    final scopeChanged = _canReadAll != canReadAll;
+    final evidencePermissionChanged =
+        _canReadEncryptedEvidence != canReadEncryptedEvidence;
+    final actorChanged = _actorId != actorId;
+    final offlineScopeChanged =
+        _allowParticipatedOffline != allowParticipatedOffline;
+    _actorId = actorId;
+    _canReadAll = canReadAll;
+    _canReadEncryptedEvidence = canReadEncryptedEvidence;
+    _allowParticipatedOffline = allowParticipatedOffline;
+    if (!scopeChanged &&
+        !evidencePermissionChanged &&
+        !actorChanged &&
+        !offlineScopeChanged) {
+      return;
+    }
+    _cachedRemoteDetails.clear();
+    _accessDeniedIds.clear();
+    unawaited(_clearAuthorizationCaches());
+  }
+
+  Future<void> _clearAuthorizationCaches() async {
+    final database = _database;
+    if (database == null) return;
+    Set<String> requisitionIds = const <String>{};
+    try {
+      requisitionIds = await database.cachedDetailRequisitionIds();
+      await database.replaceRequisitionCatalog(records: []);
+    } on Object {
+      // El árbol de sesión debe actualizarse aunque una operación local falle.
+    }
+    for (final requisitionId in requisitionIds) {
+      try {
+        await _keyExchange?.forgetRequisition(requisitionId);
+      } on Object {
+        // La clave se vuelve a verificar contra el permiso en cada petición.
+      }
+    }
   }
 
   @override
@@ -324,36 +376,61 @@ class RemoteRequisitionDetailRepository implements RequisitionDetailRepository {
     RequisitionDetail remote;
     await _refreshConnectivityIfUnknown();
     if (_worksOffline) {
+      if (await _isAccessDenied(requisitionId)) {
+        throw const RequisitionAccessRevokedException();
+      }
       final cached = await _persistedOrMemoryDetail(requisitionId);
       if (cached == null) {
         throw StateError(
           'Esta requisa todavía no fue preparada para trabajar sin conexión.',
         );
       }
+      if (!_canUseLocalFor(cached)) {
+        throw const RequisitionAccessRevokedException();
+      }
       remote = cached;
     } else {
       try {
         remote = await _fetchRemoteAndCache(requisitionId);
         remote = _withoutDeletedEvidence(requisitionId, remote);
-        _cachedRemoteDetails[requisitionId] = remote;
+        if (_canUseLocalFor(remote)) {
+          _cachedRemoteDetails[requisitionId] = remote;
+        } else {
+          _cachedRemoteDetails.remove(requisitionId);
+        }
       } on RemoteRequestException catch (error) {
+        if (_isAccessLoss(error)) {
+          await _markAccessDenied(requisitionId);
+          throw const RequisitionAccessRevokedException();
+        }
         if (!error.allowsOfflineFallback) rethrow;
         final cached = await _persistedOrMemoryDetail(requisitionId);
         if (cached == null) rethrow;
+        if (!_canUseLocalFor(cached)) {
+          throw const RequisitionAccessRevokedException();
+        }
         remote = cached;
       }
     }
 
     RequisitionDetail detail;
-    try {
-      detail = await _mergeRemoteDetail(remote, requisitionId);
-    } on Object {
-      // El detalle remoto sigue siendo válido aunque una lectura local antigua
-      // esté bloqueada o tenga una fila incompatible. La siguiente carga puede
-      // volver a reconstruir la copia offline sin ocultar la requisa.
+    if (!_canUseLocalFor(remote)) {
       detail = remote;
+    } else {
+      try {
+        detail = await _mergeRemoteDetail(remote, requisitionId);
+      } on Object {
+        // El detalle remoto sigue siendo válido aunque una lectura local antigua
+        // esté bloqueada o tenga una fila incompatible. La siguiente carga puede
+        // volver a reconstruir la copia offline sin ocultar la requisa.
+        detail = remote;
+      }
     }
-    if (!_worksOffline) _schedulePersistedKeySharing(requisitionId, remote);
+    if (!_worksOffline &&
+        _canUseLocalFor(remote) &&
+        _canReadEncryptedEvidence) {
+      _schedulePersistedKeySharing(requisitionId, remote);
+    }
     return detail;
   }
 
@@ -362,16 +439,34 @@ class RemoteRequisitionDetailRepository implements RequisitionDetailRepository {
     await _ensureMemoryAccountScope();
     await _refreshConnectivityIfUnknown();
     if (_worksOffline) return getCachedDetail(requisitionId);
-    var remote = await _fetchRemoteAndCache(requisitionId);
-    remote = _withoutDeletedEvidence(requisitionId, remote);
-    _cachedRemoteDetails[requisitionId] = remote;
-    RequisitionDetail detail;
+    RequisitionDetail remote;
     try {
-      detail = await _mergeRemoteDetail(remote, requisitionId);
-    } on Object {
-      detail = remote;
+      remote = await _fetchRemoteAndCache(requisitionId);
+    } on RemoteRequestException catch (error) {
+      if (_isAccessLoss(error)) {
+        await _markAccessDenied(requisitionId);
+        throw const RequisitionAccessRevokedException();
+      }
+      rethrow;
     }
-    _schedulePersistedKeySharing(requisitionId, remote);
+    remote = _withoutDeletedEvidence(requisitionId, remote);
+    if (_canUseLocalFor(remote)) {
+      _cachedRemoteDetails[requisitionId] = remote;
+    } else {
+      _cachedRemoteDetails.remove(requisitionId);
+    }
+    RequisitionDetail detail;
+    if (!_canUseLocalFor(remote)) {
+      detail = remote;
+    } else {
+      try {
+        detail = await _mergeRemoteDetail(remote, requisitionId);
+      } on Object {
+        detail = remote;
+      }
+    }
+    if (_canUseLocalFor(remote) && _canReadEncryptedEvidence)
+      _schedulePersistedKeySharing(requisitionId, remote);
     return detail;
   }
 
@@ -388,10 +483,16 @@ class RemoteRequisitionDetailRepository implements RequisitionDetailRepository {
   @override
   Future<RequisitionDetail> getCachedDetail(String requisitionId) async {
     await _ensureMemoryAccountScope();
+    if (await _isAccessDenied(requisitionId)) {
+      throw const RequisitionAccessRevokedException();
+    }
     final cached =
         _cachedRemoteDetails[requisitionId] ??
         await _persistedOrMemoryDetail(requisitionId);
     if (cached == null) return getDetail(requisitionId);
+    if (!_canUseLocalFor(cached)) {
+      throw const RequisitionAccessRevokedException();
+    }
     try {
       return await _mergeRemoteDetail(cached, requisitionId);
     } on Object {
@@ -401,13 +502,28 @@ class RemoteRequisitionDetailRepository implements RequisitionDetailRepository {
 
   Future<RequisitionDetail> _fetchRemoteAndCache(String requisitionId) async {
     final snapshot = await _detailService.getDetailSnapshot(requisitionId);
+    _accessDeniedIds.remove(requisitionId);
+    await _database?.clearRequisitionAccessDenied(requisitionId);
     try {
-      await _database?.saveRequisitionDetailSnapshot(
-        requisitionId: requisitionId,
-        payloadJson: snapshot.payloadJson,
+      await _keyExchange?.setPersistentKeyCacheAllowed(
+        requisitionId,
+        _canUseLocalFor(snapshot.detail) && _canReadEncryptedEvidence,
       );
     } on Object {
-      // El detalle remoto se puede mostrar aunque SQLite esté ocupado.
+      // El fallo de almacenamiento seguro no oculta los metadatos remotos.
+      // La política local y el backend siguen bloqueando el contenido cifrado.
+    }
+    if (_canUseLocalFor(snapshot.detail)) {
+      try {
+        await _database?.saveRequisitionDetailSnapshot(
+          requisitionId: requisitionId,
+          payloadJson: snapshot.payloadJson,
+        );
+      } on Object {
+        // El detalle remoto se puede mostrar aunque SQLite esté ocupado.
+      }
+    } else {
+      await _database?.removeRequisitionCache(requisitionId);
     }
     return snapshot.detail;
   }
@@ -415,6 +531,7 @@ class RemoteRequisitionDetailRepository implements RequisitionDetailRepository {
   Future<RequisitionDetail?> _persistedOrMemoryDetail(
     String requisitionId,
   ) async {
+    if (await _isAccessDenied(requisitionId)) return null;
     final memory = _cachedRemoteDetails[requisitionId];
     try {
       final payload = await _database?.requisitionDetailSnapshot(requisitionId);
@@ -432,6 +549,45 @@ class RemoteRequisitionDetailRepository implements RequisitionDetailRepository {
     }
   }
 
+  bool _canUseLocalFor(RequisitionDetail detail) =>
+      !_canReadAll ||
+      (_allowParticipatedOffline &&
+          detail.participants.any(
+            (participant) => participant.actorId == _actorId,
+          ));
+
+  bool _isAccessLoss(RemoteRequestException error) =>
+      error.statusCode == 403 || error.statusCode == 404;
+
+  Future<bool> _isAccessDenied(String requisitionId) async {
+    if (_accessDeniedIds.contains(requisitionId)) return true;
+    return await _database?.isRequisitionAccessDenied(requisitionId) ?? false;
+  }
+
+  Future<void> _markAccessDenied(String requisitionId) async {
+    _accessDeniedIds.add(requisitionId);
+    _cachedRemoteDetails.remove(requisitionId);
+    _cachedLocalEvidence.remove(requisitionId);
+    _imported.remove(requisitionId);
+    _deletedEvidenceIds.remove(requisitionId);
+    _keySharingInFlight.remove(requisitionId);
+    try {
+      await _database?.markRequisitionAccessDenied(requisitionId);
+    } on Object {
+      try {
+        await _database?.removeRequisitionCache(requisitionId);
+      } on Object {
+        // El tombstone en memoria seguirá bloqueando la sesión actual.
+      }
+    }
+    try {
+      await _keyExchange?.forgetRequisition(requisitionId);
+    } on Object {
+      // El detalle y la vista previa se bloquean aunque el almacenamiento
+      // seguro no permita purgar la clave en este momento.
+    }
+  }
+
   Future<void> _ensureMemoryAccountScope() async {
     final database = _database;
     if (database == null) return;
@@ -442,6 +598,7 @@ class RemoteRequisitionDetailRepository implements RequisitionDetailRepository {
     _cachedLocalEvidence.clear();
     _cachedRemoteDetails.clear();
     _deletedEvidenceIds.clear();
+    _accessDeniedIds.clear();
     _keySharingInFlight.clear();
   }
 

@@ -1,5 +1,6 @@
 import 'package:file_cast/domain/models/acquisition.dart';
 import 'package:file_cast/domain/models/requisition_creation.dart';
+import 'package:file_cast/domain/policies/inspector_authorization_policy.dart';
 import 'package:file_cast/ui/core/navigation/app_route.dart';
 import 'package:file_cast/ui/core/navigation/app_route_error_view.dart';
 import 'package:file_cast/ui/core/navigation/route_args/mirror_route_args.dart';
@@ -30,6 +31,9 @@ GoRouter createAppRouter({
       final isAuthRoute =
           location == AppRoutePath.started || location == AppRoutePath.login;
       final isPublicRoute = isAuthRoute || location == AppRoutePath.offline;
+      final authorization = InspectorAuthorizationPolicy.fromUser(
+        authSessionController.user,
+      );
 
       if (authSessionController.status == AuthSessionStatus.unknown) {
         return location == AppRoutePath.started ? null : AppRoutePath.started;
@@ -46,6 +50,46 @@ GoRouter createAppRouter({
 
       if (!authSessionController.isAuthenticated && !isPublicRoute) {
         return AppRoutePath.login;
+      }
+
+      if (authSessionController.isAuthenticated &&
+          location == AppRoutePath.accessDenied) {
+        return null;
+      }
+
+      if (authSessionController.isAuthenticated &&
+          location == AppRoutePath.requisitions &&
+          !authorization.canListRequisitions) {
+        return AppRoutePath.accessDenied;
+      }
+
+      if (authSessionController.isAuthenticated &&
+          location == AppRoutePath.createRequisition &&
+          !authorization.canCreateRequisition) {
+        return authorization.canListRequisitions
+            ? AppRoutePath.requisitions
+            : AppRoutePath.accessDenied;
+      }
+
+      final acquisitionMatch = RegExp(
+        r'^/requisitions/([^/]+)/acquisitions/[^/]+/',
+      ).firstMatch(location);
+      if (authSessionController.isAuthenticated &&
+          acquisitionMatch != null &&
+          !authorization.canStartAcquisition) {
+        final requisitionId = acquisitionMatch.group(1)!;
+        return authorization.hasPermission('REQUISAS_VER')
+            ? '/requisitions/${Uri.encodeComponent(requisitionId)}'
+            : AppRoutePath.accessDenied;
+      }
+
+      if (authSessionController.isAuthenticated &&
+          RegExp(r'^/requisitions/[^/]+$').hasMatch(location) &&
+          location != AppRoutePath.createRequisition &&
+          !authorization.hasPermission('REQUISAS_VER')) {
+        return authorization.canListRequisitions
+            ? AppRoutePath.requisitions
+            : AppRoutePath.accessDenied;
       }
 
       return null;
@@ -113,6 +157,14 @@ GoRouter createAppRouter({
         name: AppRouteName.offline,
         path: AppRoutePath.offline,
         builder: (context, state) => const OfflineView(),
+      ),
+      GoRoute(
+        path: AppRoutePath.accessDenied,
+        builder: (context, state) => const AppRouteErrorView(
+          message:
+              'Tu cuenta no tiene permiso para abrir esta sección. Solicita la asignación correspondiente en ms-auth.',
+          showRequisitionsAction: false,
+        ),
       ),
       GoRoute(
         name: AppRouteName.acquisitionConnect,
