@@ -34,7 +34,9 @@ class EvidenceKeyExchangeService {
       _requisitionsWithoutPersistentKeyCache.remove(cacheKey);
       return;
     }
-    _requisitionsWithoutPersistentKeyCache.add(cacheKey);
+    // Solo purgar al cambiar de política. Una recarga del detalle no debe
+    // borrar la RK temporal mientras se prepara una vista previa.
+    if (!_requisitionsWithoutPersistentKeyCache.add(cacheKey)) return;
     _keysByRequisition.remove(cacheKey);
     _registeredForRequisitions.remove(cacheKey);
     await _crypto.forgetRequisitionKey(requisitionId);
@@ -79,6 +81,15 @@ class EvidenceKeyExchangeService {
     String? administrativeReason,
   }) async {
     final cacheKey = await _cacheKey(requisitionId);
+    if (administrativeReason != null) {
+      // Cada apertura administrativa debe pasar por la ruta auditada, incluso
+      // si una envoltura anterior permanece en memoria.
+      return _loadRequisitionKey(
+        requisitionId,
+        cacheKey: cacheKey,
+        administrativeReason: administrativeReason,
+      );
+    }
     final cached = _keysByRequisition[cacheKey];
     if (cached != null) return cached;
     final inFlight = _keyRequests[cacheKey];
@@ -133,15 +144,17 @@ class EvidenceKeyExchangeService {
         'La clave de requisa no corresponde al dispositivo actual.',
       );
     }
-    await _crypto.cacheRequisitionKey(
-      requisitionId: requisitionId,
-      keyId: envelope.keyId,
-      keyVersion: envelope.keyVersion,
-      wrappedKey: envelope.wrappedKey,
-      persist: !_requisitionsWithoutPersistentKeyCache.contains(cacheKey),
-    );
-    if (!_requisitionsWithoutPersistentKeyCache.contains(cacheKey)) {
-      _keysByRequisition[cacheKey] = envelope;
+    if (administrativeReason == null) {
+      await _crypto.cacheRequisitionKey(
+        requisitionId: requisitionId,
+        keyId: envelope.keyId,
+        keyVersion: envelope.keyVersion,
+        wrappedKey: envelope.wrappedKey,
+        persist: !_requisitionsWithoutPersistentKeyCache.contains(cacheKey),
+      );
+      if (!_requisitionsWithoutPersistentKeyCache.contains(cacheKey)) {
+        _keysByRequisition[cacheKey] = envelope;
+      }
     }
     return envelope;
   }
@@ -184,7 +197,14 @@ class EvidenceKeyExchangeService {
         'La evidencia usa una versión de clave de requisa no disponible.',
       );
     }
-    return envelope;
+    if (administrativeReason == null) return envelope;
+    return EvidenceKeyEnvelope(
+      requisitionKeyId: envelope.requisitionKeyId,
+      requisitionKeyVersion: envelope.requisitionKeyVersion,
+      wrapAlgorithm: envelope.wrapAlgorithm,
+      wrappedKey: envelope.wrappedKey,
+      wrappedRequisitionKey: requisitionEnvelope.wrappedKey,
+    );
   }
 
   Object? _successBody(Either<ErrorModel, dynamic> result, String message) {
@@ -261,12 +281,14 @@ final class EvidenceKeyEnvelope {
     required this.requisitionKeyVersion,
     required this.wrapAlgorithm,
     required this.wrappedKey,
+    this.wrappedRequisitionKey,
   });
 
   final String requisitionKeyId;
   final int requisitionKeyVersion;
   final String wrapAlgorithm;
   final String wrappedKey;
+  final String? wrappedRequisitionKey;
 
   factory EvidenceKeyEnvelope.fromMap(Map value) {
     final keyId = value['recipientId']?.toString() ?? '';

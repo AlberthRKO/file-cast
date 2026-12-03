@@ -37,7 +37,7 @@ class LocalEvidenceDatabaseService {
     Map<String, Object?> row,
     String? documentsPath,
   ) {
-    final storedPath = row['ruta_cifrada'] as String;
+    final storedPath = row['ruta_cifrada']! as String;
     String? relativePath;
     if (documentsPath != null) {
       if (storedPath.startsWith(_documentsPathPrefix)) {
@@ -428,7 +428,7 @@ class LocalEvidenceDatabaseService {
       );
       var retainedBytes = 0;
       for (var index = 0; index < rows.length; index++) {
-        final length = rows[index]['byte_length'] as int;
+        final length = rows[index]['byte_length']! as int;
         if (index < maximumItems && retainedBytes + length <= maximumBytes) {
           retainedBytes += length;
           continue;
@@ -489,7 +489,7 @@ class LocalEvidenceDatabaseService {
       );
       var retainedBytes = 0;
       for (var index = 0; index < rows.length; index++) {
-        final length = rows[index]['byte_length'] as int;
+        final length = rows[index]['byte_length']! as int;
         if (index < maximumItems && retainedBytes + length <= maximumBytes) {
           retainedBytes += length;
           continue;
@@ -1125,15 +1125,15 @@ class LocalEvidenceDatabaseService {
           'e.account_id = ?',
           "e.sesion_id <> ''",
           if (automaticOnly) 'o.reintento_automatico = 1',
-          if (requisitionId?.trim().isNotEmpty == true) 'e.requisa_id = ?',
-          if (evidenceId?.trim().isNotEmpty == true) 'o.evidencia_id = ?',
+          if (requisitionId?.trim().isNotEmpty ?? false) 'e.requisa_id = ?',
+          if (evidenceId?.trim().isNotEmpty ?? false) 'o.evidencia_id = ?',
           if (excluded.isNotEmpty)
             'o.evidencia_id NOT IN (${List.filled(excluded.length, '?').join(', ')})',
         ];
         final args = <Object?>[
           accountId,
-          if (requisitionId?.trim().isNotEmpty == true) requisitionId!.trim(),
-          if (evidenceId?.trim().isNotEmpty == true) evidenceId!.trim(),
+          if (requisitionId?.trim().isNotEmpty ?? false) requisitionId!.trim(),
+          if (evidenceId?.trim().isNotEmpty ?? false) evidenceId!.trim(),
           if (excluded.isNotEmpty) ...excluded,
           limit,
         ];
@@ -1353,7 +1353,7 @@ class LocalEvidenceDatabaseService {
             ultimo_error = ?, reintento_automatico = ?, actualizado_at = ?
         WHERE evidencia_id = ? AND estado <> 'SINCRONIZADA'
         ''',
-        [safeMessage, retryable ? 1 : 0, now, evidenceId],
+        [safeMessage, if (retryable) 1 else 0, now, evidenceId],
       );
       if (changed == 0) return;
       await txn.update(
@@ -1400,7 +1400,7 @@ class LocalEvidenceDatabaseService {
           : (outboxRows.single['estado'] as String?)?.toUpperCase();
       final isSynchronized =
           record.state.toUpperCase() == 'SINCRONIZADA' ||
-          record.msFileId?.trim().isNotEmpty == true ||
+          (record.msFileId?.trim().isNotEmpty ?? false) ||
           outboxState == 'SINCRONIZADA';
       if (isSynchronized) {
         throw StateError(
@@ -1476,6 +1476,24 @@ final class LocalRequisitionCacheRecord {
     this.locationLabel,
   });
 
+  factory LocalRequisitionCacheRecord.fromMap(Map<String, Object?> map) {
+    return LocalRequisitionCacheRecord(
+      id: map['requisition_id']! as String,
+      caseName: map['case_name']! as String,
+      registeredAt: DateTime.parse(map['registered_at']! as String).toLocal(),
+      status: map['status']! as String,
+      imageCount: (map['image_count']! as num).toInt(),
+      videoCount: (map['video_count']! as num).toInt(),
+      isSynchronized: (map['is_synchronized']! as num).toInt() == 1,
+      cud: map['cud'] as String?,
+      subjectName: map['subject_name'] as String?,
+      latitude: (map['latitude'] as num?)?.toDouble(),
+      longitude: (map['longitude'] as num?)?.toDouble(),
+      locationLabel: map['location_label'] as String?,
+      documentCount: (map['document_count'] as num?)?.toInt() ?? 0,
+    );
+  }
+
   final String id;
   final String caseName;
   final DateTime registeredAt;
@@ -1510,24 +1528,6 @@ final class LocalRequisitionCacheRecord {
     'document_count': documentCount,
     'cached_at': cachedAt,
   };
-
-  factory LocalRequisitionCacheRecord.fromMap(Map<String, Object?> map) {
-    return LocalRequisitionCacheRecord(
-      id: map['requisition_id']! as String,
-      caseName: map['case_name']! as String,
-      registeredAt: DateTime.parse(map['registered_at']! as String).toLocal(),
-      status: map['status']! as String,
-      imageCount: (map['image_count']! as num).toInt(),
-      videoCount: (map['video_count']! as num).toInt(),
-      isSynchronized: (map['is_synchronized']! as num).toInt() == 1,
-      cud: map['cud'] as String?,
-      subjectName: map['subject_name'] as String?,
-      latitude: (map['latitude'] as num?)?.toDouble(),
-      longitude: (map['longitude'] as num?)?.toDouble(),
-      locationLabel: map['location_label'] as String?,
-      documentCount: (map['document_count'] as num?)?.toInt() ?? 0,
-    );
-  }
 }
 
 final class LocalAcquisitionSessionRecord {
@@ -1542,6 +1542,20 @@ final class LocalAcquisitionSessionRecord {
     this.remoteId,
     this.lastError,
   });
+
+  factory LocalAcquisitionSessionRecord.fromMap(Map<String, Object?> map) {
+    return LocalAcquisitionSessionRecord(
+      localId: map['local_id']! as String,
+      requisitionId: map['requisition_id']! as String,
+      remoteId: map['remote_id'] as String?,
+      sourcePlatform: map['source_platform']! as String,
+      transport: map['transport']! as String,
+      clientOperationId: map['client_operation_id']! as String,
+      status: map['status']! as String,
+      lastError: map['last_error'] as String?,
+      createdAt: DateTime.parse(map['created_at']! as String).toLocal(),
+    );
+  }
 
   final String localId;
   final String requisitionId;
@@ -1566,20 +1580,6 @@ final class LocalAcquisitionSessionRecord {
     'created_at': createdAt.toUtc().toIso8601String(),
     'updated_at': createdAt.toUtc().toIso8601String(),
   };
-
-  factory LocalAcquisitionSessionRecord.fromMap(Map<String, Object?> map) {
-    return LocalAcquisitionSessionRecord(
-      localId: map['local_id']! as String,
-      requisitionId: map['requisition_id']! as String,
-      remoteId: map['remote_id'] as String?,
-      sourcePlatform: map['source_platform']! as String,
-      transport: map['transport']! as String,
-      clientOperationId: map['client_operation_id']! as String,
-      status: map['status']! as String,
-      lastError: map['last_error'] as String?,
-      createdAt: DateTime.parse(map['created_at']! as String).toLocal(),
-    );
-  }
 }
 
 final class LocalEvidenceRecord {
@@ -1611,6 +1611,41 @@ final class LocalEvidenceRecord {
     this.msFileId,
     this.displayName,
   });
+
+  factory LocalEvidenceRecord.fromMap(Map<String, Object?> map) {
+    return LocalEvidenceRecord(
+      id: map['id']! as String,
+      requisitionId: map['requisa_id']! as String,
+      sessionId: map['sesion_id']! as String,
+      originalName: map['nombre_original']! as String,
+      displayName: map['nombre_mostrado'] as String?,
+      mimeType: map['mime_type']! as String,
+      type: map['tipo']! as String,
+      acquisitionMethod: map['metodo_adquisicion']! as String,
+      encryptedPath: map['ruta_cifrada']! as String,
+      plaintextByteLength: map['tamano_plano']! as int,
+      ciphertextByteLength: map['tamano_cifrado']! as int,
+      plaintextSha256: map['hash_plano']! as String,
+      ciphertextSha256: map['hash_cifrado']! as String,
+      encryptionAlgorithm: map['algoritmo_cifrado']! as String,
+      encryptionVersion: map['version_cifrado']! as int,
+      aadHash: map['hash_aad']! as String,
+      wrappedKey: map['clave_envuelta']! as String,
+      keyVersion: map['version_clave']! as int,
+      state: map['estado']! as String,
+      clientOperationId: map['client_operation_id']! as String,
+      createdAt: DateTime.parse(map['creado_at']! as String),
+      sourcePath: map['ruta_origen'] as String?,
+      sourceCreatedAt: (map['creado_origen_at'] as String?) == null
+          ? null
+          : DateTime.tryParse(map['creado_origen_at']! as String),
+      metadata: _decodeEvidenceMetadata(map['metadata_json'] as String?),
+      subjectPersonIds: _decodeSubjectPersonIds(
+        map['sujeto_person_ids'] as String?,
+      ),
+      msFileId: map['ms_archivo_id'] as String?,
+    );
+  }
 
   final String id;
   final String requisitionId;
@@ -1668,41 +1703,6 @@ final class LocalEvidenceRecord {
     'creado_at': createdAt.toUtc().toIso8601String(),
     'actualizado_at': createdAt.toUtc().toIso8601String(),
   };
-
-  factory LocalEvidenceRecord.fromMap(Map<String, Object?> map) {
-    return LocalEvidenceRecord(
-      id: map['id']! as String,
-      requisitionId: map['requisa_id']! as String,
-      sessionId: map['sesion_id']! as String,
-      originalName: map['nombre_original']! as String,
-      displayName: map['nombre_mostrado'] as String?,
-      mimeType: map['mime_type']! as String,
-      type: map['tipo']! as String,
-      acquisitionMethod: map['metodo_adquisicion']! as String,
-      encryptedPath: map['ruta_cifrada']! as String,
-      plaintextByteLength: map['tamano_plano']! as int,
-      ciphertextByteLength: map['tamano_cifrado']! as int,
-      plaintextSha256: map['hash_plano']! as String,
-      ciphertextSha256: map['hash_cifrado']! as String,
-      encryptionAlgorithm: map['algoritmo_cifrado']! as String,
-      encryptionVersion: map['version_cifrado']! as int,
-      aadHash: map['hash_aad']! as String,
-      wrappedKey: map['clave_envuelta']! as String,
-      keyVersion: map['version_clave']! as int,
-      state: map['estado']! as String,
-      clientOperationId: map['client_operation_id']! as String,
-      createdAt: DateTime.parse(map['creado_at']! as String),
-      sourcePath: map['ruta_origen'] as String?,
-      sourceCreatedAt: (map['creado_origen_at'] as String?) == null
-          ? null
-          : DateTime.tryParse(map['creado_origen_at']! as String),
-      metadata: _decodeEvidenceMetadata(map['metadata_json'] as String?),
-      subjectPersonIds: _decodeSubjectPersonIds(
-        map['sujeto_person_ids'] as String?,
-      ),
-      msFileId: map['ms_archivo_id'] as String?,
-    );
-  }
 
   static List<int> _decodeSubjectPersonIds(String? value) {
     if (value == null || value.isEmpty) return const [];

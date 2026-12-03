@@ -128,7 +128,9 @@ class _EvidencePreviewSheetState extends State<EvidencePreviewSheet> {
     _preview = null;
     if (previous != null) unawaited(widget.disposePreview(previous));
     final future = _startPreparation();
-    setState(() => _previewFuture = future);
+    setState(() {
+      _previewFuture = future;
+    });
   }
 
   @override

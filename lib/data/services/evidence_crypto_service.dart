@@ -175,7 +175,10 @@ class EvidenceCryptoService implements EvidenceDecryptionService {
       await _registerRequisitionKeyStorageName(requisitionId, storageName);
       return;
     }
-    final key = await _unwrapDeviceWrappedKey(wrappedKey, context);
+    final key = await _unwrapDeviceWrappedKey(
+      wrappedKey,
+      _requisitionKeyWrapContext(requisitionId, keyId, keyVersion),
+    );
     final bytes = await key.extractBytes();
     if (persist) {
       await _storage.write(storageName, _base64Url(bytes));
@@ -278,6 +281,7 @@ class EvidenceCryptoService implements EvidenceDecryptionService {
     required String requisitionId,
     required String requisitionKeyId,
     required int requisitionKeyVersion,
+    String? wrappedRequisitionKey,
   }) async {
     final envelope = _decodeEnvelope(wrappedKey);
     final bytes = await _aes.decrypt(
@@ -294,11 +298,20 @@ class EvidenceCryptoService implements EvidenceDecryptionService {
           _decodeBase64Bytes(envelope['mac'] as String, fieldName: 'mac'),
         ),
       ),
-      secretKey: await _requisitionKey(
-        requisitionId,
-        requisitionKeyId,
-        requisitionKeyVersion,
-      ),
+      secretKey: wrappedRequisitionKey == null
+          ? await _requisitionKey(
+              requisitionId,
+              requisitionKeyId,
+              requisitionKeyVersion,
+            )
+          : await _unwrapDeviceWrappedKey(
+              wrappedRequisitionKey,
+              _requisitionKeyWrapContext(
+                requisitionId,
+                requisitionKeyId,
+                requisitionKeyVersion,
+              ),
+            ),
       aad: _evidenceRequisitionKeyAad(
         evidenceId,
         requisitionKeyId,
@@ -649,6 +662,14 @@ class EvidenceCryptoService implements EvidenceDecryptionService {
     int keyVersion,
   ) async =>
       'file-cast/requisition-key/${await _requiredAccountHash()}/$requisitionId/$keyId/$keyVersion';
+
+  // El backend usa este contexto para HKDF y AAD. El hash de cuenta solo
+  // pertenece al identificador local de almacenamiento, no a la envoltura.
+  String _requisitionKeyWrapContext(
+    String requisitionId,
+    String keyId,
+    int keyVersion,
+  ) => 'file-cast/requisition-key/$requisitionId/$keyId/$keyVersion';
 
   String _requisitionKeyStorageName(String context) =>
       'file_cast_requisition_key_${_sha256(utf8.encode(context))}';

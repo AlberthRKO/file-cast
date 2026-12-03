@@ -1,5 +1,7 @@
+import 'package:file_cast/core/constants/complemento.dart';
 import 'package:file_cast/ui/core/theme/layout_tokens.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 
 class AdministrativeEvidenceAccessReasonSheet extends StatefulWidget {
   const AdministrativeEvidenceAccessReasonSheet({super.key});
@@ -100,15 +102,30 @@ class _AdministrativeEvidenceAccessReasonSheetState
                     controller: _controller,
                     autofocus: true,
                     maxLength: 500,
-                    minLines: 2,
+                    minLines: 3,
                     maxLines: 5,
                     textCapitalization: TextCapitalization.sentences,
                     textInputAction: TextInputAction.done,
-                    decoration: const InputDecoration(
+                    style: theme.textTheme.bodyLarge,
+                    cursorColor: theme.colorScheme.primary,
+                    decoration: InputDecoration(
                       labelText: 'Motivo de consulta',
                       hintText:
                           'Describe brevemente la necesidad institucional',
-                      prefixIcon: Icon(Icons.description_outlined),
+                      prefixIcon: SizedBox.square(
+                        dimension: AppSize.minTouchTarget,
+                        child: Center(
+                          child: SvgPicture.asset(
+                            '${assetImgIcon}message.svg',
+                            width: AppSize.iconM,
+                            height: AppSize.iconM,
+                            colorFilter: ColorFilter.mode(
+                              theme.colorScheme.primary,
+                              BlendMode.srcIn,
+                            ),
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                   const SizedBox(height: AppSpace.s),

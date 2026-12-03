@@ -41,6 +41,7 @@ class RemoteEvidencePreviewService implements EvidencePreviewService {
         if (requisitionId == null || requisitionId.isEmpty) {
           throw StateError('La evidencia no está vinculada a una requisa.');
         }
+        await _keyExchange.setPersistentKeyCacheAllowed(requisitionId, false);
         resolvedWrappedKey = await _localWrappedKey(
           requisitionId: requisitionId,
           evidenceId: evidence.id,
@@ -181,6 +182,7 @@ class RemoteEvidencePreviewService implements EvidencePreviewService {
       requisitionId: requisitionId,
       requisitionKeyId: envelope.requisitionKeyId,
       requisitionKeyVersion: envelope.requisitionKeyVersion,
+      wrappedRequisitionKey: envelope.wrappedRequisitionKey,
     );
   }
 
