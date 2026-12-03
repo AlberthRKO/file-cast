@@ -30,6 +30,7 @@ class RequisitionListViewModel extends ChangeNotifier {
   int _nextPage = 1;
   int _requestSequence = 0;
   bool _reloadWhenReady = false;
+  bool _mineOnly = false;
   String? _loadMoreError;
   String? _finalizingId;
   final Map<String, RequisitionLocation> _locations = {};
@@ -42,6 +43,7 @@ class RequisitionListViewModel extends ChangeNotifier {
   int documentEvidenceCountFor(String requisitionId) =>
       _documentEvidenceCounts[requisitionId] ?? 0;
   bool get hasMore => _hasMore;
+  bool get mineOnly => _mineOnly;
   bool get isLoadingMore => _isLoadingMore;
   String? get loadMoreError => _loadMoreError;
   bool get isFinalizing => _finalizingId != null;
@@ -88,6 +90,21 @@ class RequisitionListViewModel extends ChangeNotifier {
     unawaited(_loadFirstPage());
   }
 
+  void updateMineOnly(bool value) {
+    if (_mineOnly == value) return;
+    _mineOnly = value;
+    _queryDebounceTimer?.cancel();
+    _hasMore = false;
+    _loadMoreError = null;
+    _state = _state.copyWith(
+      items: const <Requisition>[],
+      filteredItems: const <Requisition>[],
+      phase: RequisitionListPhase.loading,
+    );
+    notifyListeners();
+    unawaited(_loadFirstPage());
+  }
+
   void updateDateRange({DateTime? start, DateTime? end}) {
     _state = _state.copyWith(startDate: start, endDate: end);
     _queryDebounceTimer?.cancel();
@@ -99,6 +116,7 @@ class RequisitionListViewModel extends ChangeNotifier {
 
   void clearFilters() {
     _queryDebounceTimer?.cancel();
+    _mineOnly = false;
     _state = _state.copyWith(
       query: '',
       statusFilter: null,
@@ -114,6 +132,7 @@ class RequisitionListViewModel extends ChangeNotifier {
   Future<void> loadMore() async {
     if (!_hasMore || _isLoadingMore || _isLoadingFirstPage) return;
 
+    final mineOnly = _mineOnly;
     _isLoadingMore = true;
     _loadMoreError = null;
     notifyListeners();
@@ -124,7 +143,9 @@ class RequisitionListViewModel extends ChangeNotifier {
         limit: _pageSize,
         search: _state.query,
         status: _state.statusFilter,
+        mineOnly: mineOnly,
       );
+      if (mineOnly != _mineOnly) return;
       final merged = _mergeUnique(_state.items, page.items);
       final incomingIds = page.items.map((item) => item.id).toSet();
       _locations.removeWhere((id, _) => incomingIds.contains(id));
@@ -189,6 +210,7 @@ class RequisitionListViewModel extends ChangeNotifier {
 
     _isLoadingFirstPage = true;
     final requestId = ++_requestSequence;
+    final mineOnly = _mineOnly;
     _nextPage = 1;
     _hasMore = false;
     _loadMoreError = null;
@@ -211,8 +233,9 @@ class RequisitionListViewModel extends ChangeNotifier {
         limit: _pageSize,
         search: _state.query,
         status: _state.statusFilter,
+        mineOnly: mineOnly,
       );
-      if (requestId != _requestSequence) return;
+      if (requestId != _requestSequence || mineOnly != _mineOnly) return;
 
       final filtered = _filterByDate(page.items);
       final incomingIds = page.items.map((item) => item.id).toSet();
@@ -236,7 +259,7 @@ class RequisitionListViewModel extends ChangeNotifier {
         errorMessage: null,
       );
     } catch (error) {
-      if (requestId != _requestSequence) return;
+      if (requestId != _requestSequence || mineOnly != _mineOnly) return;
       _state = _state.copyWith(
         phase: keepContent
             ? RequisitionListPhase.content

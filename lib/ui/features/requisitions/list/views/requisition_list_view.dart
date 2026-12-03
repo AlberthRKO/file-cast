@@ -56,11 +56,17 @@ class _RequisitionListConnector extends StatelessWidget {
     final user = authSessionController.user;
     final themeController = context.read<ThemeController>();
     final authorization = InspectorAuthorizationPolicy.fromUser(user);
+    final canToggleMine =
+        authorization.canReadAll &&
+        (authorization.isSupervisor ||
+            authorization.roles.contains('SUPERADMIN') ||
+            authorization.roles.contains('SUPERADMIN_INSPECTOR'));
 
     return RequisitionListView(
       viewModel: viewModel,
       canFinalize: false,
       canCreate: authorization.canCreateRequisition,
+      canToggleMine: canToggleMine,
       globalScopeLabel: authorization.canReadAll
           ? authorization.canManageAll
                 ? 'Vista global · administración'
@@ -269,6 +275,7 @@ class RequisitionListView extends StatefulWidget {
     required this.viewModel,
     required this.canFinalize,
     required this.canCreate,
+    required this.canToggleMine,
     this.globalScopeLabel,
     required this.identityLabel,
     required this.userName,
@@ -279,6 +286,7 @@ class RequisitionListView extends StatefulWidget {
   final RequisitionListViewModel viewModel;
   final bool canFinalize;
   final bool canCreate;
+  final bool canToggleMine;
   final String? globalScopeLabel;
   final String identityLabel;
   final String userName;
@@ -344,7 +352,12 @@ class _RequisitionListViewState extends State<RequisitionListView> {
                 compact: compact,
                 showFilterAction: compact,
                 identityLabel: widget.identityLabel,
-                globalScopeLabel: widget.globalScopeLabel,
+                globalScopeLabel: _viewModel.mineOnly
+                    ? widget.globalScopeLabel?.replaceFirst(
+                        'Vista global',
+                        'Mis Requisas',
+                      )
+                    : widget.globalScopeLabel,
                 userName: widget.userName,
                 searchController: _searchController,
                 onQueryChanged: _updateQuery,
@@ -355,7 +368,8 @@ class _RequisitionListViewState extends State<RequisitionListView> {
                 filtersActive:
                     _viewModel.state.statusFilter != null ||
                     _viewModel.state.startDate != null ||
-                    _viewModel.state.endDate != null,
+                    _viewModel.state.endDate != null ||
+                    _viewModel.mineOnly,
               ),
               Expanded(
                 child: ConstrainedContent(
@@ -368,6 +382,9 @@ class _RequisitionListViewState extends State<RequisitionListView> {
                           onStatusChanged: _updateStatus,
                           onDatePressed: () => _selectDateRange(context),
                           onClear: _clearFilters,
+                          showMineOnly: widget.canToggleMine,
+                          mineOnly: _viewModel.mineOnly,
+                          onMineOnlyChanged: _updateMineOnly,
                           onCreate:
                               _viewModel.isWorkingOffline || !widget.canCreate
                               ? null
@@ -461,6 +478,9 @@ class _RequisitionListViewState extends State<RequisitionListView> {
                     onStatusChanged: _updateStatus,
                     onDatePressed: () => _selectDateRange(sheetContext),
                     onClear: _clearFilters,
+                    showMineOnly: widget.canToggleMine,
+                    mineOnly: _viewModel.mineOnly,
+                    onMineOnlyChanged: _updateMineOnly,
                     vertical: true,
                   ),
                   const SizedBox(height: AppSpace.s),
@@ -505,6 +525,11 @@ class _RequisitionListViewState extends State<RequisitionListView> {
 
   void _updateStatus(RequisitionStatus? value) {
     _viewModel.updateStatus(value);
+    _resetScroll();
+  }
+
+  void _updateMineOnly(bool value) {
+    _viewModel.updateMineOnly(value);
     _resetScroll();
   }
 
@@ -626,6 +651,9 @@ class _WideActions extends StatelessWidget {
     required this.onDatePressed,
     required this.onClear,
     required this.onCreate,
+    required this.showMineOnly,
+    required this.mineOnly,
+    required this.onMineOnlyChanged,
   });
 
   final RequisitionListState state;
@@ -633,6 +661,9 @@ class _WideActions extends StatelessWidget {
   final VoidCallback onDatePressed;
   final VoidCallback onClear;
   final VoidCallback? onCreate;
+  final bool showMineOnly;
+  final bool mineOnly;
+  final ValueChanged<bool> onMineOnlyChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -649,6 +680,9 @@ class _WideActions extends StatelessWidget {
           onStatusChanged: onStatusChanged,
           onDatePressed: onDatePressed,
           onClear: onClear,
+          showMineOnly: showMineOnly,
+          mineOnly: mineOnly,
+          onMineOnlyChanged: onMineOnlyChanged,
         ),
         FilledButton.icon(
           onPressed: onCreate,

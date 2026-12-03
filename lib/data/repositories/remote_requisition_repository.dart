@@ -15,12 +15,14 @@ class RemoteRequisitionRepository implements RequisitionRepository {
     required int limit,
     String? search,
     RequisitionStatus? status,
+    bool mineOnly = false,
   }) {
     return _service.list(
       page: page,
       limit: limit,
       search: search,
       status: status,
+      mineOnly: mineOnly,
     );
   }
 

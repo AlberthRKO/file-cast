@@ -15,6 +15,7 @@ abstract interface class RequisitionRepository {
     required int limit,
     String? search,
     RequisitionStatus? status,
+    bool mineOnly = false,
   });
 
   Future<String> createAcquisitionSession({

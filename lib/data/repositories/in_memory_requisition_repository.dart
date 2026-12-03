@@ -13,6 +13,7 @@ class InMemoryRequisitionRepository implements RequisitionRepository {
     required int limit,
     String? search,
     RequisitionStatus? status,
+    bool mineOnly = false,
   }) async {
     final normalizedQuery = search?.trim().toLowerCase() ?? '';
     final filtered = _fixtures().where((item) {

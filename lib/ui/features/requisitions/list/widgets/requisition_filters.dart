@@ -13,6 +13,9 @@ class RequisitionFilters extends StatelessWidget {
     required this.onStatusChanged,
     required this.onDatePressed,
     required this.onClear,
+    this.showMineOnly = false,
+    this.mineOnly = false,
+    this.onMineOnlyChanged,
     this.queryActive = false,
     this.vertical = false,
     super.key,
@@ -24,11 +27,18 @@ class RequisitionFilters extends StatelessWidget {
   final ValueChanged<RequisitionStatus?> onStatusChanged;
   final VoidCallback onDatePressed;
   final VoidCallback onClear;
+  final bool showMineOnly;
+  final bool mineOnly;
+  final ValueChanged<bool>? onMineOnlyChanged;
   final bool queryActive;
   final bool vertical;
 
   bool get _hasFilters =>
-      queryActive || status != null || startDate != null || endDate != null;
+      queryActive ||
+      status != null ||
+      startDate != null ||
+      endDate != null ||
+      mineOnly;
 
   @override
   Widget build(BuildContext context) {
@@ -120,6 +130,14 @@ class RequisitionFilters extends StatelessWidget {
       label: const Text('Limpiar'),
     );
 
+    final mineField = CheckboxListTile(
+      value: mineOnly,
+      onChanged: (value) => onMineOnlyChanged?.call(value ?? false),
+      controlAffinity: ListTileControlAffinity.leading,
+      contentPadding: EdgeInsets.zero,
+      title: const Text('Mis Requisas'),
+    );
+
     if (vertical) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -127,6 +145,7 @@ class RequisitionFilters extends StatelessWidget {
           statusField,
           const SizedBox(height: AppSpace.m),
           dateField,
+          if (showMineOnly) mineField,
           if (_hasFilters) ...[
             const SizedBox(height: AppSpace.s),
             SizedBox(height: AppSize.minTouchTarget, child: clearButton),
@@ -142,6 +161,7 @@ class RequisitionFilters extends StatelessWidget {
       children: [
         SizedBox(width: 230, child: statusField),
         SizedBox(width: 240, child: dateField),
+        if (showMineOnly) SizedBox(width: 180, child: mineField),
         if (_hasFilters)
           SizedBox(height: AppSize.minTouchTarget, child: clearButton),
       ],

@@ -318,6 +318,7 @@ class _RequisitionDetailViewState extends State<RequisitionDetailView> {
                           _EvidenceSection(
                             summary: category,
                             decryptionService: decryptionService,
+                            showThumbnails: !viewModel.isSupervisor,
                             showEncryptedThumbnails:
                                 !viewModel.requiresAdministrativeEvidenceReason,
                             onOpenEvidence: (evidence) =>
@@ -382,6 +383,7 @@ class _RequisitionDetailViewState extends State<RequisitionDetailView> {
                           '${category.items.length} elementos · ${category.totalSizeLabel}',
                       evidence: category.items,
                       decryptionService: decryptionService,
+                      showThumbnails: !viewModel.isSupervisor,
                       showEncryptedThumbnails:
                           !viewModel.requiresAdministrativeEvidenceReason,
                       onOpenEvidence: (evidence) =>
@@ -753,6 +755,13 @@ class _RequisitionDetailViewState extends State<RequisitionDetailView> {
     RequisitionEvidence evidence,
   ) async {
     if (!viewModel.canViewEvidence) return;
+    if (viewModel.isSupervisor) {
+      await showAppErrorBottomSheet(
+        context,
+        'Tu perfil puede consultar los metadatos de las evidencias, pero no su contenido.',
+      );
+      return;
+    }
     if (evidence.encrypted && !viewModel.canReadEncryptedEvidence) {
       await showAppErrorBottomSheet(
         context,
@@ -2987,6 +2996,7 @@ class _EvidenceSection extends StatelessWidget {
     required this.summary,
     required this.onShowAll,
     required this.decryptionService,
+    this.showThumbnails = true,
     this.showEncryptedThumbnails = true,
     required this.onOpenEvidence,
     required this.onInfoEvidence,
@@ -3005,6 +3015,7 @@ class _EvidenceSection extends StatelessWidget {
   final EvidenceCategorySummary summary;
   final VoidCallback onShowAll;
   final EvidenceDecryptionService decryptionService;
+  final bool showThumbnails;
   final bool showEncryptedThumbnails;
   final ValueChanged<RequisitionEvidence> onOpenEvidence;
   final ValueChanged<RequisitionEvidence> onInfoEvidence;
@@ -3073,6 +3084,7 @@ class _EvidenceSection extends StatelessWidget {
                   key: ValueKey(visible[index].id),
                   evidence: visible[index],
                   decryptionService: decryptionService,
+                  showThumbnails: showThumbnails,
                   showEncryptedThumbnail: showEncryptedThumbnails,
                   onOpen: () => onOpenEvidence(visible[index]),
                   onInfo: () => onInfoEvidence(visible[index]),
@@ -3107,6 +3119,7 @@ class _EvidencePreview extends StatelessWidget {
   const _EvidencePreview({
     required this.evidence,
     required this.decryptionService,
+    this.showThumbnails = true,
     required this.onOpen,
     this.showEncryptedThumbnail = true,
     this.onDelete,
@@ -3121,6 +3134,7 @@ class _EvidencePreview extends StatelessWidget {
   });
   final RequisitionEvidence evidence;
   final EvidenceDecryptionService decryptionService;
+  final bool showThumbnails;
   final bool showEncryptedThumbnail;
   final VoidCallback onOpen;
   final VoidCallback? onDelete;
@@ -3165,7 +3179,8 @@ class _EvidencePreview extends StatelessWidget {
                   borderRadius: BorderRadius.circular(AppRadius.s),
                 ),
                 child: evidence.type == RequisitionEvidenceType.image
-                    ? evidence.localPath != null &&
+                    ? showThumbnails &&
+                              evidence.localPath != null &&
                               (!evidence.encrypted || showEncryptedThumbnail)
                           ? EvidenceThumbnail(
                               localPath: evidence.localPath,
@@ -3177,7 +3192,9 @@ class _EvidencePreview extends StatelessWidget {
                                   .read<EvidenceImageThumbnailService>(),
                               fallback: imageFallback,
                             )
-                          : evidence.contentUrl != null && !evidence.encrypted
+                          : showThumbnails &&
+                                evidence.contentUrl != null &&
+                                !evidence.encrypted
                           ? Image.network(
                               evidence.contentUrl!,
                               fit: BoxFit.cover,
@@ -3186,7 +3203,9 @@ class _EvidencePreview extends StatelessWidget {
                           : imageFallback
                     : evidence.type == RequisitionEvidenceType.video
                     ? EvidenceVideoThumbnail(
-                        localPath: evidence.encrypted && !showEncryptedThumbnail
+                        localPath:
+                            !showThumbnails ||
+                                (evidence.encrypted && !showEncryptedThumbnail)
                             ? null
                             : evidence.localPath,
                         evidenceId: evidence.id,
@@ -3504,6 +3523,7 @@ class _AllEvidenceSheet extends StatelessWidget {
     required this.subtitle,
     required this.evidence,
     required this.decryptionService,
+    this.showThumbnails = true,
     this.showEncryptedThumbnails = true,
     required this.onOpenEvidence,
     required this.onInfoEvidence,
@@ -3529,6 +3549,7 @@ class _AllEvidenceSheet extends StatelessWidget {
   final String subtitle;
   final List<RequisitionEvidence> evidence;
   final EvidenceDecryptionService decryptionService;
+  final bool showThumbnails;
   final bool showEncryptedThumbnails;
   final ValueChanged<RequisitionEvidence> onOpenEvidence;
   final ValueChanged<RequisitionEvidence> onInfoEvidence;
@@ -3618,6 +3639,7 @@ class _AllEvidenceSheet extends StatelessWidget {
                                 key: ValueKey(evidence[index].id),
                                 evidence: evidence[index],
                                 decryptionService: decryptionService,
+                                showThumbnails: showThumbnails,
                                 showEncryptedThumbnail: showEncryptedThumbnails,
                                 onDelete: canDeleteEvidence(evidence[index])
                                     ? () {

@@ -70,10 +70,11 @@ class OfflineFirstRequisitionRepository implements RequisitionRepository {
     required int limit,
     String? search,
     RequisitionStatus? status,
+    bool mineOnly = false,
   }) async {
     await _refreshConnectivityIfUnknown();
     if (_worksOffline) {
-      if (_globalReadScope && !_allowParticipatedOffline) {
+      if (_globalReadScope && (!mineOnly || !_allowParticipatedOffline)) {
         throw StateError(
           'El listado global requiere conexión para validar el acceso vigente.',
         );
@@ -92,6 +93,7 @@ class OfflineFirstRequisitionRepository implements RequisitionRepository {
         limit: limit,
         search: search,
         status: status,
+        mineOnly: mineOnly,
       );
       if (_globalReadScope) {
         if (_allowParticipatedOffline) {
@@ -143,6 +145,9 @@ class OfflineFirstRequisitionRepository implements RequisitionRepository {
       return remote;
     } on RemoteRequestException catch (remoteError) {
       if (!remoteError.allowsOfflineFallback) rethrow;
+      if (_globalReadScope && (!mineOnly || !_allowParticipatedOffline)) {
+        rethrow;
+      }
       return _cachedPage(
         page: page,
         limit: limit,

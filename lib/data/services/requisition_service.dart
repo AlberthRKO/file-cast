@@ -19,6 +19,7 @@ class RequisitionService {
     required int limit,
     String? search,
     RequisitionStatus? status,
+    bool mineOnly = false,
   }) async {
     final result = await _http.request<RequisitionPage>(
       '/api/v1/requisitions',
@@ -27,6 +28,7 @@ class RequisitionService {
         'limit': limit.toString(),
         if (search != null && search.trim().isNotEmpty) 'search': search.trim(),
         if (status != null) 'status': _statusValue(status),
+        if (mineOnly) 'mine': 'true',
       },
       onSucces: _parsePage,
     );
