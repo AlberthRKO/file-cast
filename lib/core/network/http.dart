@@ -38,7 +38,7 @@ class Http {
   final Future<bool> Function()? _onUnauthorized;
   final VoidCallback? _onSessionExpired;
 
-  String get xAplicacion => appMp;
+  String get xAplicacion => appInspector;
 
   Future<Response> _sendRequest({
     required HttpMethod method,
@@ -307,7 +307,9 @@ class Http {
         response.stream.timeout(timeOut).map((chunk) {
           received += chunk.length;
           if (received > expectedBytes) {
-            throw StateError('La evidencia descargada supera el tamaño esperado.');
+            throw StateError(
+              'La evidencia descargada supera el tamaño esperado.',
+            );
           }
           return chunk;
         }),

@@ -9,6 +9,7 @@ abstract interface class RequisitionDetailRepository {
   Future<RequisitionDetail> getDetail(String requisitionId);
   Future<RequisitionDetail> refreshDetail(String requisitionId);
   Future<RequisitionDetail> getCachedDetail(String requisitionId);
+  void forgetRequisition(String requisitionId);
   Future<RequisitionDetail> deletePendingEvidence({
     required String requisitionId,
     required RequisitionEvidence evidence,

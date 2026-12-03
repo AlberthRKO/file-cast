@@ -37,6 +37,13 @@ abstract interface class RequisitionRepository {
     required RequisitionParticipantRole role,
   });
 
+  Future<void> revokeParticipantAccess({
+    required String requisitionId,
+    required String actorId,
+  });
+
+  Future<void> deleteRequisition(String requisitionId);
+
   Future<void> linkCase({
     required String requisitionId,
     required int? externalCaseId,

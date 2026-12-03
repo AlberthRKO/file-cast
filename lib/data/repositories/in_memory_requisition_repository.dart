@@ -97,6 +97,20 @@ class InMemoryRequisitionRepository implements RequisitionRepository {
   }
 
   @override
+  Future<void> revokeParticipantAccess({
+    required String requisitionId,
+    required String actorId,
+  }) => throw UnsupportedError(
+    'La baja de participantes requiere el repositorio remoto.',
+  );
+
+  @override
+  Future<void> deleteRequisition(String requisitionId) =>
+      throw UnsupportedError(
+        'La eliminación de requisas requiere el repositorio remoto.',
+      );
+
+  @override
   Future<void> linkCase({
     required String requisitionId,
     required int? externalCaseId,

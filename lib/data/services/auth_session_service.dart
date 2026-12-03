@@ -102,7 +102,7 @@ class AuthSessionService {
           'numeroDocumento': numeroDocumento,
           'password': password,
           'deviceId': deviceId,
-          'aplicacion': appMp,
+          'aplicacion': appInspector,
         },
       );
       if (_challengeData(body) != null) {
@@ -138,7 +138,7 @@ class AuthSessionService {
       body: {
         'deviceId': await _getOrCreateDeviceId(),
         'usuarioId': usuarioId,
-        'aplicacion': appMp,
+        'aplicacion': appInspector,
         'medio': medio,
         'isLogin': true,
       },
@@ -168,7 +168,7 @@ class AuthSessionService {
       body: {
         'numeroDocumento': usuario,
         'deviceId': await _getOrCreateDeviceId(),
-        'aplicacion': appMp,
+        'aplicacion': appInspector,
         'otp': otp,
         'dispositivoConfianza': trustedDevice,
         'isLogin': true,
@@ -328,7 +328,7 @@ class AuthSessionService {
         body: {
           'refreshToken': refreshToken,
           'deviceId': await _getOrCreateDeviceId(),
-          'aplicacion': appMp,
+          'aplicacion': appInspector,
         },
       );
       await _persistTokenResponse(body, preserveUser: true);
@@ -376,7 +376,7 @@ class AuthSessionService {
         'hasDocument': user.usuario?.isNotEmpty ?? false,
         'hasNombreCompleto': user.nombreCompleto?.isNotEmpty ?? false,
         'permissionCount': _permissionCount(user),
-        'hasFinalizePermission': _hasPermission(user, 'requisitions.finalize'),
+        'hasFinalizePermission': _hasPermission(user, 'REQUISAS_FINALIZAR'),
       },
     );
     return user;
@@ -391,7 +391,7 @@ class AuthSessionService {
         'hasDocument': user.usuario?.isNotEmpty ?? false,
         'hasNombreCompleto': user.nombreCompleto?.isNotEmpty ?? false,
         'permissionCount': _permissionCount(user),
-        'hasFinalizePermission': _hasPermission(user, 'requisitions.finalize'),
+        'hasFinalizePermission': _hasPermission(user, 'REQUISAS_FINALIZAR'),
       },
     );
   }
@@ -509,7 +509,7 @@ class AuthSessionService {
     final headers = <String, String>{
       'Accept': 'application/json',
       'user-agent': _userAgent,
-      'x-aplicacion': appMp,
+      'x-aplicacion': appInspector,
       'x-dispositivo-unico': deviceId,
       if (trustedToken?.isNotEmpty == true)
         'x-dispositivo-confianza': trustedToken!,

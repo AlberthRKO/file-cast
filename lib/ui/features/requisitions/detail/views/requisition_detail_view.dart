@@ -75,6 +75,15 @@ class RequisitionDetailRoute extends StatelessWidget {
           .read<AuthSessionController>()
           .user
           ?.nombreCompleto,
+      permissions:
+          context
+              .read<AuthSessionController>()
+              .user
+              ?.permisos
+              ?.whereType<String>()
+              .map((permission) => permission.trim().toUpperCase())
+              .toSet() ??
+          const <String>{},
     )..load(),
     child: const _RequisitionDetailConnector(),
   );
@@ -117,6 +126,19 @@ class _RequisitionDetailConnector extends StatelessWidget {
     return RequisitionDetailView(
       viewModel: viewModel,
       detail: viewModel.detail!,
+      canDelete:
+          context.watch<AuthSessionController>().user?.permisos?.any(
+            (permission) =>
+                permission?.trim().toUpperCase() == 'REQUISAS_ELIMINAR',
+          ) ??
+          false,
+      canRevokeAccess:
+          context.watch<AuthSessionController>().user?.permisos?.any(
+            (permission) =>
+                permission?.trim().toUpperCase() ==
+                'REQUISAS_GESTIONAR_ACCESOS',
+          ) ??
+          false,
     );
   }
 }
@@ -125,11 +147,15 @@ class RequisitionDetailView extends StatefulWidget {
   const RequisitionDetailView({
     required this.viewModel,
     required this.detail,
+    required this.canDelete,
+    required this.canRevokeAccess,
     super.key,
   });
 
   final RequisitionDetailViewModel viewModel;
   final RequisitionDetail detail;
+  final bool canDelete;
+  final bool canRevokeAccess;
 
   @override
   State<RequisitionDetailView> createState() => _RequisitionDetailViewState();
@@ -171,10 +197,12 @@ class _RequisitionDetailViewState extends State<RequisitionDetailView> {
             canAddParticipant: viewModel.canManageParticipants,
             canFinalize: viewModel.canFinalize,
             canLinkCase: viewModel.canLinkCase,
+            canDelete: widget.canDelete && viewModel.canDeleteRequisition,
             onViewCase: () => _showCaseDetail(context),
             onAddParticipant: () => _showParticipantForm(context),
             onFinalize: () => _finalize(context),
             onLinkCase: () => _showCaseLink(context),
+            onDelete: () => _deleteRequisition(context),
           ),
           IconButton(
             tooltip: _showInfo
@@ -287,6 +315,7 @@ class _RequisitionDetailViewState extends State<RequisitionDetailView> {
                               _renameEvidence(context, evidence),
                           onAnchorEvidence: (evidence) =>
                               _anchorEvidence(context, evidence),
+                          canEditEvidence: viewModel.canEditEvidence,
                           showSubjectInfo: detail.requisition.cud != null,
                           onShowAll: () => _showEvidenceCategory(
                             category.category,
@@ -348,6 +377,7 @@ class _RequisitionDetailViewState extends State<RequisitionDetailView> {
                           _renameEvidence(context, evidence),
                       onAnchorEvidence: (evidence) =>
                           _anchorEvidence(context, evidence),
+                      canEditEvidence: viewModel.canEditEvidence,
                       showSubjectInfo: detail.requisition.cud != null,
                       onClose: _closeEvidenceCategory,
                     ),
@@ -558,6 +588,56 @@ class _RequisitionDetailViewState extends State<RequisitionDetailView> {
     }
   }
 
+  Future<void> _deleteRequisition(BuildContext context) async {
+    final confirmed = await showAppModalBottomSheet<bool>(
+      context: context,
+      maxWidth: 520,
+      builder: (sheetContext) => _ConfirmRemovalSheet(
+        title: 'Eliminar requisa',
+        message:
+            'La requisa dejará de estar disponible para sus participantes. Sus evidencias y el historial de custodia se conservarán.',
+        confirmLabel: 'Eliminar requisa',
+        onCancel: () => Navigator.of(sheetContext).pop(false),
+        onConfirm: () => Navigator.of(sheetContext).pop(true),
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+    final error = await viewModel.deleteRequisition();
+    if (!context.mounted) return;
+    if (error != null) {
+      await showAppErrorBottomSheet(context, error);
+      return;
+    }
+    context.goNamed(AppRouteName.requisitions);
+  }
+
+  Future<void> _revokeParticipant(
+    BuildContext context,
+    RequisitionParticipantSummary participant,
+  ) async {
+    final name = viewModel.participantName(participant);
+    final confirmed = await showAppModalBottomSheet<bool>(
+      context: context,
+      maxWidth: 520,
+      builder: (sheetContext) => _ConfirmRemovalSheet(
+        title: 'Quitar acceso',
+        message:
+            '$name ya no podrá consultar ni editar esta requisa. El historial de su participación se conservará.',
+        confirmLabel: 'Quitar acceso',
+        onCancel: () => Navigator.of(sheetContext).pop(false),
+        onConfirm: () => Navigator.of(sheetContext).pop(true),
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+    final error = await viewModel.revokeParticipantAccess(participant);
+    if (!context.mounted) return;
+    if (error != null) {
+      await showAppErrorBottomSheet(context, error);
+    } else {
+      await showAppSuccessBottomSheet(context, 'Se retiró el acceso de $name.');
+    }
+  }
+
   Future<void> _showSubjects(BuildContext context) {
     final subjects = detail.caseSubjects.isNotEmpty
         ? detail.caseSubjects
@@ -589,6 +669,11 @@ class _RequisitionDetailViewState extends State<RequisitionDetailView> {
               currentActorId: viewModel.currentActorId,
               canManageRoles:
                   viewModel.canManageParticipants && changingActorIds.isEmpty,
+              canRevokeAccess:
+                  widget.canRevokeAccess &&
+                  !viewModel.isWorkingOffline &&
+                  (viewModel.isCurrentActorOwner || viewModel.canManageAll) &&
+                  changingActorIds.isEmpty,
               changingActorIds: changingActorIds,
               roleErrors: viewModel.participantRoleErrors,
               onChangeRole: (participant, role) async {
@@ -597,6 +682,8 @@ class _RequisitionDetailViewState extends State<RequisitionDetailView> {
                   role: role,
                 );
               },
+              onRevokeAccess: (participant) =>
+                  _revokeParticipant(context, participant),
             );
           },
         ),
@@ -689,6 +776,8 @@ class _RequisitionDetailViewState extends State<RequisitionDetailView> {
               !viewModel.isWorkingOffline &&
               !viewModel.isSyncing &&
               !viewModel.isCancellingUpload &&
+              viewModel.hasPermission('REQUISAS_CREAR_EVIDENCIA') &&
+              viewModel.canModifyRequisition &&
               currentEvidence.isNotEmpty;
           final isBusy = viewModel.isSyncing || viewModel.isCancellingUpload;
           return _AllEvidenceSheet(
@@ -708,6 +797,7 @@ class _RequisitionDetailViewState extends State<RequisitionDetailView> {
             onUploadEvidence: (item) => _uploadEvidence(context, item),
             onRenameEvidence: (item) => _renameEvidence(context, item),
             onAnchorEvidence: (item) => _anchorEvidence(context, item),
+            canEditEvidence: viewModel.canEditEvidence,
             showSubjectInfo: false,
             onUploadPending: currentEvidence.isEmpty
                 ? null
@@ -879,7 +969,13 @@ class _RequisitionDetailViewState extends State<RequisitionDetailView> {
   }
 }
 
-enum _RequisitionDetailAction { viewCase, addParticipant, finalize, linkCase }
+enum _RequisitionDetailAction {
+  viewCase,
+  addParticipant,
+  finalize,
+  linkCase,
+  delete,
+}
 
 class _RequisitionDetailActionsMenu extends StatelessWidget {
   const _RequisitionDetailActionsMenu({
@@ -887,23 +983,31 @@ class _RequisitionDetailActionsMenu extends StatelessWidget {
     required this.canAddParticipant,
     required this.canFinalize,
     required this.canLinkCase,
+    required this.canDelete,
     required this.onViewCase,
     required this.onAddParticipant,
     required this.onFinalize,
     required this.onLinkCase,
+    required this.onDelete,
   });
 
   final bool canViewCase;
   final bool canAddParticipant;
   final bool canFinalize;
   final bool canLinkCase;
+  final bool canDelete;
   final VoidCallback onViewCase;
   final VoidCallback onAddParticipant;
   final VoidCallback onFinalize;
   final VoidCallback onLinkCase;
+  final VoidCallback onDelete;
 
   bool get _hasActions =>
-      canViewCase || canAddParticipant || canFinalize || canLinkCase;
+      canViewCase ||
+      canAddParticipant ||
+      canFinalize ||
+      canLinkCase ||
+      canDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -975,6 +1079,15 @@ class _RequisitionDetailActionsMenu extends StatelessWidget {
                     color: iconColor,
                   ),
                 ),
+              if (canDelete)
+                DropdownMenuItem<_RequisitionDetailAction>(
+                  value: _RequisitionDetailAction.delete,
+                  child: _DetailActionMenuRow(
+                    icon: Icons.delete_outline_rounded,
+                    label: 'Eliminar requisa',
+                    color: theme.colorScheme.error,
+                  ),
+                ),
             ],
             onChanged: (action) {
               if (action == null) return;
@@ -987,6 +1100,8 @@ class _RequisitionDetailActionsMenu extends StatelessWidget {
                   onFinalize();
                 case _RequisitionDetailAction.linkCase:
                   onLinkCase();
+                case _RequisitionDetailAction.delete:
+                  onDelete();
               }
             },
             dropdownStyleData: DropdownStyleData(
@@ -1021,12 +1136,14 @@ class _RequisitionDetailActionsMenu extends StatelessWidget {
 
 class _DetailActionMenuRow extends StatelessWidget {
   const _DetailActionMenuRow({
-    required this.iconAsset,
     required this.label,
     required this.color,
+    this.iconAsset,
+    this.icon,
   });
 
-  final String iconAsset;
+  final String? iconAsset;
+  final IconData? icon;
   final String label;
   final Color color;
 
@@ -1034,11 +1151,14 @@ class _DetailActionMenuRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        SvgPicture.asset(
-          '$assetImgIcon$iconAsset',
-          width: AppSize.iconM,
-          colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
-        ),
+        if (icon != null)
+          Icon(icon, size: AppSize.iconM, color: color)
+        else
+          SvgPicture.asset(
+            '$assetImgIcon$iconAsset',
+            width: AppSize.iconM,
+            colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
+          ),
         const SizedBox(width: AppSpace.s),
         Expanded(
           child: Text(
@@ -2814,6 +2934,7 @@ class _EvidenceSection extends StatelessWidget {
     required this.canUploadEvidence,
     required this.isUploadingEvidence,
     required this.onUploadEvidence,
+    required this.canEditEvidence,
     required this.onRenameEvidence,
     required this.onAnchorEvidence,
     required this.showSubjectInfo,
@@ -2830,6 +2951,7 @@ class _EvidenceSection extends StatelessWidget {
   final bool Function(RequisitionEvidence) canUploadEvidence;
   final bool Function(RequisitionEvidence) isUploadingEvidence;
   final ValueChanged<RequisitionEvidence> onUploadEvidence;
+  final bool canEditEvidence;
   final ValueChanged<RequisitionEvidence> onRenameEvidence;
   final ValueChanged<RequisitionEvidence> onAnchorEvidence;
   final bool showSubjectInfo;
@@ -2896,8 +3018,13 @@ class _EvidenceSection extends StatelessWidget {
                   onUpload: canUploadEvidence(visible[index])
                       ? () => onUploadEvidence(visible[index])
                       : null,
-                  onRename: () => onRenameEvidence(visible[index]),
-                  onAnchor: showSubjectInfo && visible[index].isBackendRecord
+                  onRename: canEditEvidence
+                      ? () => onRenameEvidence(visible[index])
+                      : null,
+                  onAnchor:
+                      canEditEvidence &&
+                          showSubjectInfo &&
+                          visible[index].isBackendRecord
                       ? () => onAnchorEvidence(visible[index])
                       : null,
                   showSubjectInfo: showSubjectInfo,
@@ -3316,6 +3443,7 @@ class _AllEvidenceSheet extends StatelessWidget {
     required this.canUploadEvidence,
     required this.isUploadingEvidence,
     required this.onUploadEvidence,
+    required this.canEditEvidence,
     required this.onRenameEvidence,
     required this.onAnchorEvidence,
     required this.showSubjectInfo,
@@ -3339,6 +3467,7 @@ class _AllEvidenceSheet extends StatelessWidget {
   final bool Function(RequisitionEvidence) canUploadEvidence;
   final bool Function(RequisitionEvidence) isUploadingEvidence;
   final ValueChanged<RequisitionEvidence> onUploadEvidence;
+  final bool canEditEvidence;
   final ValueChanged<RequisitionEvidence> onRenameEvidence;
   final ValueChanged<RequisitionEvidence> onAnchorEvidence;
   final bool showSubjectInfo;
@@ -3438,12 +3567,15 @@ class _AllEvidenceSheet extends StatelessWidget {
                                         );
                                       }
                                     : null,
-                                onRename: () => _closeAndRun(
-                                  context,
-                                  () => onRenameEvidence(evidence[index]),
-                                ),
+                                onRename: canEditEvidence
+                                    ? () => _closeAndRun(
+                                        context,
+                                        () => onRenameEvidence(evidence[index]),
+                                      )
+                                    : null,
                                 onAnchor:
-                                    showSubjectInfo &&
+                                    canEditEvidence &&
+                                        showSubjectInfo &&
                                         evidence[index].isBackendRecord
                                     ? () => _closeAndRun(
                                         context,
@@ -3681,6 +3813,70 @@ class _ConfirmDetailFinalizeSheet extends StatelessWidget {
                       onPressed: onConfirm,
                       icon: const Icon(Icons.lock_outline),
                       label: const Text('Sellar'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ConfirmRemovalSheet extends StatelessWidget {
+  const _ConfirmRemovalSheet({
+    required this.title,
+    required this.message,
+    required this.confirmLabel,
+    required this.onCancel,
+    required this.onConfirm,
+  });
+
+  final String title;
+  final String message;
+  final String confirmLabel;
+  final VoidCallback onCancel;
+  final VoidCallback onConfirm;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Material(
+      color: theme.cardColor,
+      borderRadius: const BorderRadius.vertical(
+        top: Radius.circular(AppRadius.l),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpace.l),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(title, style: theme.textTheme.titleLarge),
+              const SizedBox(height: AppSpace.s),
+              Text(message, style: theme.textTheme.bodyMedium),
+              const SizedBox(height: AppSpace.l),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: onCancel,
+                      child: const Text('Cancelar'),
+                    ),
+                  ),
+                  const SizedBox(width: AppSpace.s),
+                  Expanded(
+                    child: FilledButton(
+                      onPressed: onConfirm,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: theme.colorScheme.error,
+                        foregroundColor: theme.colorScheme.onError,
+                      ),
+                      child: Text(confirmLabel),
                     ),
                   ),
                 ],

@@ -44,6 +44,7 @@ class RequisitionDetailViewModel extends ChangeNotifier {
     required this.requisitionId,
     this.currentActorId,
     this.currentActorName,
+    this.permissions = const <String>{},
   }) : _repository = repository,
        _requisitionRepository = requisitionRepository,
        _creationRepository = creationRepository,
@@ -56,6 +57,21 @@ class RequisitionDetailViewModel extends ChangeNotifier {
   final RequisitionCreationRepository _creationRepository;
   final EvidencePreviewService _previewService;
   final ConnectivityRepository _connectivity;
+  final Set<String> permissions;
+
+  bool hasPermission(String code) => permissions.contains(code);
+  bool get canManageAll => hasPermission('REQUISAS_ADMINISTRAR_TODAS');
+  bool get canEditEvidence =>
+      hasPermission('REQUISAS_EDITAR') && canModifyRequisition;
+  bool get canModifyRequisition =>
+      canManageAll ||
+      (_detail?.participants.any(
+            (participant) =>
+                participant.actorId == currentActorId &&
+                (participant.role.toUpperCase() == 'OWNER' ||
+                    participant.role.toUpperCase() == 'EDITOR'),
+          ) ??
+          false);
   ConnectivityStatus _connectivityStatus;
   final String requisitionId;
   final String? currentActorId;
@@ -76,6 +92,7 @@ class RequisitionDetailViewModel extends ChangeNotifier {
   bool _waitingForOfflineReload = false;
   bool _isCreatingSession = false;
   bool _isFinalizing = false;
+  bool _isDeletingRequisition = false;
   bool _isLinkingCase = false;
   bool _isAddingParticipant = false;
   final Set<String> _changingParticipantRoleActorIds = <String>{};
@@ -120,10 +137,14 @@ class RequisitionDetailViewModel extends ChangeNotifier {
   List<String> get offlineSyncErrors => _offlineSyncErrors;
   bool get isOfflineSyncing => _isOfflineSyncing;
   bool get isFinalizing => _isFinalizing;
+  bool get isDeletingRequisition => _isDeletingRequisition;
   bool get isWorkingOffline =>
       _connectivityStatus == ConnectivityStatus.offline ||
       _connectivityStatus == ConnectivityStatus.limited;
   bool get canFinalize {
+    if (!hasPermission('REQUISAS_FINALIZAR') || !canModifyRequisition) {
+      return false;
+    }
     if (isWorkingOffline) return false;
     final status = _detail?.requisition.status;
     return status == RequisitionStatus.draft ||
@@ -133,7 +154,34 @@ class RequisitionDetailViewModel extends ChangeNotifier {
   bool get canSeal =>
       canFinalize && (_detail?.requisition.isSynchronized ?? false);
 
+  bool get isCurrentActorOwner =>
+      currentActorId != null &&
+      (_detail?.participants.any(
+            (participant) =>
+                participant.actorId == currentActorId &&
+                participant.role.toUpperCase() == 'OWNER',
+          ) ??
+          false);
+
+  bool get canDeleteRequisition =>
+      !isWorkingOffline &&
+      hasPermission('REQUISAS_ELIMINAR') &&
+      (isCurrentActorOwner || canManageAll) &&
+      !_isDeletingRequisition;
+
+  bool canRevokeParticipant(RequisitionParticipantSummary participant) {
+    final role = participant.role.toUpperCase();
+    return !isWorkingOffline &&
+        (isCurrentActorOwner || canManageAll) &&
+        hasPermission('REQUISAS_GESTIONAR_ACCESOS') &&
+        participant.actorId != currentActorId &&
+        (role == 'EDITOR' || role == 'VIEWER');
+  }
+
   bool get canAcquire {
+    if (!hasPermission('REQUISAS_CREAR_EVIDENCIA') || !canModifyRequisition) {
+      return false;
+    }
     final status = _detail?.requisition.status;
     return status == RequisitionStatus.draft ||
         status == RequisitionStatus.inProgress;
@@ -173,9 +221,14 @@ class RequisitionDetailViewModel extends ChangeNotifier {
   bool get hasPendingEvidence => pendingEvidenceCount > 0;
 
   bool canDeleteEvidence(RequisitionEvidence evidence) {
+    if (!hasPermission('REQUISAS_ELIMINAR_EVIDENCIA') ||
+        !canModifyRequisition) {
+      return false;
+    }
     if (_uploadingEvidenceId == evidence.id) return false;
     final status = evidence.uploadStatus?.toUpperCase();
     if (status != 'PENDING_UPLOAD' && status != 'ERROR') return false;
+    if (evidence.isBackendRecord && status != 'PENDING_UPLOAD') return false;
     if (isWorkingOffline && evidence.isBackendRecord) return false;
     // Una fila local cuyo FCE desapareció también debe poder retirarse; la
     // eliminación del repositorio tolera que el archivo ya no exista.
@@ -188,6 +241,9 @@ class RequisitionDetailViewModel extends ChangeNotifier {
       _deletingEvidenceId == evidence.id;
 
   bool canUploadEvidence(RequisitionEvidence evidence) {
+    if (!hasPermission('REQUISAS_CREAR_EVIDENCIA') || !canModifyRequisition) {
+      return false;
+    }
     if (isWorkingOffline ||
         _uploadingEvidenceId != null ||
         _isCancellingUpload) {
@@ -240,6 +296,7 @@ class RequisitionDetailViewModel extends ChangeNotifier {
   ParticipantSearchPhase get participantSearchPhase => _participantSearchPhase;
   String? get participantError => _participantError;
   bool get canManageParticipants {
+    if (!hasPermission('REQUISAS_GESTIONAR_ACCESOS')) return false;
     if (isWorkingOffline) return false;
     final status = _detail?.requisition.status;
     if (currentActorId == null ||
@@ -247,12 +304,13 @@ class RequisitionDetailViewModel extends ChangeNotifier {
             status != RequisitionStatus.inProgress)) {
       return false;
     }
-    return _detail?.participants.any(
-          (participant) =>
-              participant.actorId == currentActorId &&
-              participant.role.toUpperCase() == 'OWNER',
-        ) ??
-        false;
+    return canManageAll ||
+        (_detail?.participants.any(
+              (participant) =>
+                  participant.actorId == currentActorId &&
+                  participant.role.toUpperCase() == 'OWNER',
+            ) ??
+            false);
   }
 
   bool canChangeParticipantRole(RequisitionParticipantSummary participant) {
@@ -263,6 +321,8 @@ class RequisitionDetailViewModel extends ChangeNotifier {
   }
 
   bool get canLinkCase =>
+      hasPermission('REQUISAS_VINCULAR_CASO') &&
+      canModifyRequisition &&
       !isWorkingOffline &&
       _detail?.requisition.cud == null &&
       (_detail?.requisition.status == RequisitionStatus.draft ||
@@ -1016,6 +1076,31 @@ class RequisitionDetailViewModel extends ChangeNotifier {
     }
   }
 
+  Future<String?> deleteRequisition() async {
+    if (_disposed) return 'El detalle de la requisa ya no está disponible.';
+    if (!canDeleteRequisition) {
+      return 'Solo el propietario puede eliminar la requisa con conexión.';
+    }
+    if (hasPendingEvidence || _isSyncing || _uploadingEvidenceId != null) {
+      return 'Sincroniza o retira las evidencias pendientes antes de eliminar la requisa.';
+    }
+    _isDeletingRequisition = true;
+    notifyListeners();
+    try {
+      await _requisitionRepository.deleteRequisition(requisitionId);
+      _repository.forgetRequisition(requisitionId);
+      return null;
+    } catch (error) {
+      return _messageFromError(
+        error,
+        fallback: 'No se pudo eliminar la requisa.',
+      );
+    } finally {
+      _isDeletingRequisition = false;
+      if (!_disposed) notifyListeners();
+    }
+  }
+
   void updateCaseLinkQuery(String value) {
     // La consulta se dispara únicamente al pulsar Buscar. El incremento del
     // token invalida una petición anterior si el texto cambia mientras llega
@@ -1279,6 +1364,53 @@ class RequisitionDetailViewModel extends ChangeNotifier {
       return message;
     } finally {
       _changingParticipantRoleActorIds.remove(target.actorId);
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  Future<String?> revokeParticipantAccess(
+    RequisitionParticipantSummary participant,
+  ) async {
+    if (_disposed) return 'El detalle de la requisa ya no está disponible.';
+    if (!canRevokeParticipant(participant)) {
+      return 'Solo el propietario puede retirar a un fiscal investigador.';
+    }
+    if (_changingParticipantRoleActorIds.isNotEmpty) {
+      return 'Espera a que termine el cambio de participantes en curso.';
+    }
+    final exists =
+        _detail?.participants.any(
+          (item) => item.actorId == participant.actorId,
+        ) ??
+        false;
+    if (!exists) return 'El fiscal investigador ya no tiene acceso.';
+
+    _changingParticipantRoleActorIds.add(participant.actorId);
+    _participantRoleErrors.remove(participant.actorId);
+    notifyListeners();
+    try {
+      await _requisitionRepository.revokeParticipantAccess(
+        requisitionId: requisitionId,
+        actorId: participant.actorId,
+      );
+      if (_disposed) return null;
+      _detail = _detail?.withoutParticipant(participant.actorId);
+      notifyListeners();
+      try {
+        _detail = await _repository.refreshDetail(requisitionId);
+      } on Object {
+        // La baja fue confirmada; se conserva la lista sin el participante.
+      }
+      return null;
+    } catch (error) {
+      final message = _messageFromError(
+        error,
+        fallback: 'No se pudo retirar al fiscal investigador.',
+      );
+      _participantRoleErrors[participant.actorId] = message;
+      return message;
+    } finally {
+      _changingParticipantRoleActorIds.remove(participant.actorId);
       if (!_disposed) notifyListeners();
     }
   }

@@ -193,6 +193,51 @@ class RequisitionService {
     }
   }
 
+  Future<void> revokeParticipantAccess({
+    required String requisitionId,
+    required String actorId,
+  }) async {
+    final result = await _http.request<void>(
+      '/api/v1/requisitions/$requisitionId/accesses/${Uri.encodeComponent(actorId)}',
+      method: HttpMethod.delete,
+      headers: {
+        'Idempotency-Key': _idempotencyKey('revoke-participant', requisitionId),
+      },
+      onSucces: (_) {},
+    );
+    switch (result) {
+      case Left(leftValue: final error):
+        throw StateError(
+          error.message ?? 'No se pudo retirar al fiscal investigador.',
+        );
+      case Right():
+        return;
+      case Either():
+        throw StateError(
+          'Respuesta inesperada al retirar al fiscal investigador.',
+        );
+    }
+  }
+
+  Future<void> deleteRequisition(String requisitionId) async {
+    final result = await _http.request<void>(
+      '/api/v1/requisitions/$requisitionId',
+      method: HttpMethod.delete,
+      headers: {
+        'Idempotency-Key': _idempotencyKey('delete-requisition', requisitionId),
+      },
+      onSucces: (_) {},
+    );
+    switch (result) {
+      case Left(leftValue: final error):
+        throw StateError(error.message ?? 'No se pudo eliminar la requisa.');
+      case Right():
+        return;
+      case Either():
+        throw StateError('Respuesta inesperada al eliminar la requisa.');
+    }
+  }
+
   Future<String> createAcquisitionSession({
     required String requisitionId,
     required String sourcePlatform,

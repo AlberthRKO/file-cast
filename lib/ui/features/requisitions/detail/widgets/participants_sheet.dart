@@ -12,9 +12,11 @@ class ParticipantsSheet extends StatelessWidget {
     required this.participantName,
     required this.currentActorId,
     required this.canManageRoles,
+    required this.canRevokeAccess,
     required this.changingActorIds,
     required this.roleErrors,
     required this.onChangeRole,
+    required this.onRevokeAccess,
     super.key,
   });
 
@@ -23,6 +25,7 @@ class ParticipantsSheet extends StatelessWidget {
   participantName;
   final String? currentActorId;
   final bool canManageRoles;
+  final bool canRevokeAccess;
   final Set<String> changingActorIds;
   final Map<String, String> roleErrors;
   final Future<void> Function(
@@ -30,6 +33,8 @@ class ParticipantsSheet extends StatelessWidget {
     RequisitionParticipantRole role,
   )
   onChangeRole;
+  final Future<void> Function(RequisitionParticipantSummary participant)
+  onRevokeAccess;
 
   @override
   Widget build(BuildContext context) {
@@ -83,11 +88,13 @@ class ParticipantsSheet extends StatelessWidget {
                       name: participantName(participant),
                       currentActorId: currentActorId,
                       canManageRoles: canManageRoles,
+                      canRevokeAccess: canRevokeAccess,
                       isChanging: changingActorIds.contains(
                         participant.actorId,
                       ),
                       errorMessage: roleErrors[participant.actorId],
                       onChangeRole: onChangeRole,
+                      onRevokeAccess: onRevokeAccess,
                     );
                   },
                 ),
@@ -164,15 +171,18 @@ class _ParticipantRoleCard extends StatelessWidget {
     required this.name,
     required this.currentActorId,
     required this.canManageRoles,
+    required this.canRevokeAccess,
     required this.isChanging,
     required this.errorMessage,
     required this.onChangeRole,
+    required this.onRevokeAccess,
   });
 
   final RequisitionParticipantSummary participant;
   final String name;
   final String? currentActorId;
   final bool canManageRoles;
+  final bool canRevokeAccess;
   final bool isChanging;
   final String? errorMessage;
   final Future<void> Function(
@@ -180,6 +190,8 @@ class _ParticipantRoleCard extends StatelessWidget {
     RequisitionParticipantRole role,
   )
   onChangeRole;
+  final Future<void> Function(RequisitionParticipantSummary participant)
+  onRevokeAccess;
 
   @override
   Widget build(BuildContext context) {
@@ -187,6 +199,10 @@ class _ParticipantRoleCard extends StatelessWidget {
     final currentRole = _roleFromApi(participant.role);
     final canEdit =
         canManageRoles &&
+        participant.actorId != currentActorId &&
+        currentRole != null;
+    final canRemove =
+        canRevokeAccess &&
         participant.actorId != currentActorId &&
         currentRole != null;
 
@@ -251,6 +267,23 @@ class _ParticipantRoleCard extends StatelessWidget {
               );
             },
           ),
+          if (canRemove) ...[
+            const SizedBox(height: AppSpace.s),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                onPressed: isChanging
+                    ? null
+                    : () => unawaited(onRevokeAccess(participant)),
+                icon: const Icon(Icons.person_remove_outlined),
+                label: const Text('Quitar acceso'),
+                style: TextButton.styleFrom(
+                  foregroundColor: theme.colorScheme.error,
+                  minimumSize: const Size(0, AppSize.minTouchTarget),
+                ),
+              ),
+            ),
+          ],
           if (errorMessage != null && errorMessage!.isNotEmpty) ...[
             const SizedBox(height: AppSpace.s),
             Text(

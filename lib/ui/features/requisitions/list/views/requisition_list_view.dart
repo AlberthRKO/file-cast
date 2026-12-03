@@ -58,13 +58,19 @@ class _RequisitionListConnector extends StatelessWidget {
         !viewModel.isWorkingOffline &&
         (user?.permisos?.any(
               (permission) =>
-                  permission?.trim().toLowerCase() == 'requisitions.finalize',
+                  permission?.trim().toUpperCase() == 'REQUISAS_FINALIZAR',
             ) ??
             false);
+    final canCreate =
+        user?.permisos?.any(
+          (permission) => permission?.trim().toUpperCase() == 'REQUISAS_CREAR',
+        ) ??
+        false;
 
     return RequisitionListView(
       viewModel: viewModel,
       canFinalize: canFinalize,
+      canCreate: canCreate,
       identityLabel: _identityLabel(user),
       userName: user?.nombreCompleto?.trim().isNotEmpty == true
           ? user!.nombreCompleto!.trim()
@@ -267,6 +273,7 @@ class RequisitionListView extends StatefulWidget {
   const RequisitionListView({
     required this.viewModel,
     required this.canFinalize,
+    required this.canCreate,
     required this.identityLabel,
     required this.userName,
     required this.onOpenSettings,
@@ -275,6 +282,7 @@ class RequisitionListView extends StatefulWidget {
 
   final RequisitionListViewModel viewModel;
   final bool canFinalize;
+  final bool canCreate;
   final String identityLabel;
   final String userName;
   final VoidCallback onOpenSettings;
@@ -322,7 +330,8 @@ class _RequisitionListViewState extends State<RequisitionListView> {
     _scheduleFillViewport();
 
     return Scaffold(
-      floatingActionButton: useCompactActions && !_viewModel.isWorkingOffline
+      floatingActionButton:
+          useCompactActions && widget.canCreate && !_viewModel.isWorkingOffline
           ? _CreateRequisitionLauncher(
               onPressed: () => _openCreateRequisition(
                 RequisitionRegistrationMode.existingCud,
@@ -361,7 +370,8 @@ class _RequisitionListViewState extends State<RequisitionListView> {
                           onStatusChanged: _updateStatus,
                           onDatePressed: () => _selectDateRange(context),
                           onClear: _clearFilters,
-                          onCreate: _viewModel.isWorkingOffline
+                          onCreate:
+                              _viewModel.isWorkingOffline || !widget.canCreate
                               ? null
                               : () => _openCreateRequisition(
                                   RequisitionRegistrationMode.existingCud,

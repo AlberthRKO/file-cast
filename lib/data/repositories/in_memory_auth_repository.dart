@@ -29,8 +29,22 @@ class InMemoryAuthRepository implements AuthRepository {
       nombreCompleto: 'Operador Demo',
       dobleAutenticacion: 0,
       estado: 1,
-      roles: const ['inspector'],
-      permisos: const ['requisitions.read', 'requisitions.write'],
+      roles: const ['OPERADOR_INSPECTOR'],
+      permisos: const [
+        'REQUISAS_LISTAR',
+        'REQUISAS_VER',
+        'REQUISAS_CREAR',
+        'REQUISAS_EDITAR',
+        'REQUISAS_ELIMINAR',
+        'REQUISAS_GESTIONAR_ACCESOS',
+        'REQUISAS_VINCULAR_CASO',
+        'REQUISAS_CREAR_SESION',
+        'REQUISAS_CREAR_EVIDENCIA',
+        'REQUISAS_VER_EVIDENCIA',
+        'REQUISAS_ELIMINAR_EVIDENCIA',
+        'REQUISAS_SINCRONIZAR',
+        'REQUISAS_FINALIZAR',
+      ],
     );
 
     _currentUser = user;

@@ -118,7 +118,7 @@ La app consume la fachada local de `file-cast-back`, que a su vez integra
 
 | Operación | Método y ruta en File Cast | Propósito |
 |---|---|---|
-| Login | `POST /api/v1/auth/login` | Credenciales, dispositivo y aplicación `mp`. |
+| Login | `POST /api/v1/auth/login` | Credenciales, dispositivo y aplicación `inspector`. |
 | Refresh | `POST /api/v1/auth/refresh-token` | Renueva el par de tokens. |
 | Perfil | `GET /api/v1/auth/me` | Obtiene usuario, roles y permisos. |
 | Logout | `POST /api/v1/auth/logout` | Cierra la sesión remota y local. |

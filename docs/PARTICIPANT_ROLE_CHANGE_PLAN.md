@@ -95,7 +95,7 @@ concurrencia. La idempotencia protege reintentos del cliente.
    `RequisitionsRepository`.
 2. Añadir `changeAccessRole` al servicio y `PATCH` al
    `RequisitionsController`. Aplicar `@RequirePermissions` con el permiso
-   existente `requisitions.access-grant` a `POST /accesses` y al nuevo `PATCH`,
+   existente `REQUISAS_GESTIONAR_ACCESOS` a `POST /accesses` y al nuevo `PATCH`,
    junto con `@Idempotent()` en las mutaciones; verificar el registro y la
    asignación del permiso en `ms-auth`. Mantener además la autorización por
    requisa: el servicio y el repositorio deben exigir que el actor actual sea
@@ -195,7 +195,7 @@ se agregaron ni ejecutaron pruebas en esta entrega.
 ## Implementación realizada y validación
 
 - Backend: `PATCH /api/v1/requisitions/:id/accesses/:actorId`, permiso
-  `requisitions.access-grant`, validación duplicada de `OWNER`, transacción que
+  `REQUISAS_GESTIONAR_ACCESOS`, validación duplicada de `OWNER`, transacción que
   conserva la vigencia histórica y evento de ledger
   `ROL_PARTICIPANTE_CAMBIADO`.
 - Flutter: servicio/repositorio remoto, comando MVVM y selector Editor/Lector
@@ -204,7 +204,7 @@ se agregaron ni ejecutaron pruebas en esta entrega.
 - Migración versionada y documentos del detalle/base de datos actualizados.
 - El propietario aplicó la migración correctamente a la base de desarrollo y
   `prisma migrate status` confirmó que el esquema está actualizado.
-- Se reutiliza `requisitions.access-grant`; la definición/carga de permisos en
+- Se reutiliza `REQUISAS_GESTIONAR_ACCESOS`; la definición/carga de permisos en
   `ms-auth` no está en ninguno de los dos repositorios revisados y queda por
   confirmar en el ambiente integrado.
 - Se ejecutaron `dart format`, `corepack yarn prisma:generate` y

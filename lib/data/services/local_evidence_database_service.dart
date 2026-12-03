@@ -562,6 +562,23 @@ class LocalEvidenceDatabaseService {
         .toList(growable: false);
   }
 
+  Future<void> removeRequisitionCache(String requisitionId) async {
+    final accountId = await _requiredAccountId();
+    final db = await database;
+    await db.transaction((txn) async {
+      for (final table in [
+        'requisition_list_cache',
+        'requisition_detail_cache',
+      ]) {
+        await txn.delete(
+          table,
+          where: 'account_id = ? AND requisition_id = ?',
+          whereArgs: [accountId, requisitionId],
+        );
+      }
+    });
+  }
+
   Future<void> saveRequisitionDetailSnapshot({
     required String requisitionId,
     required String payloadJson,

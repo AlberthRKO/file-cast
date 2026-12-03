@@ -69,6 +69,19 @@ class RemoteRequisitionRepository implements RequisitionRepository {
   }
 
   @override
+  Future<void> revokeParticipantAccess({
+    required String requisitionId,
+    required String actorId,
+  }) => _service.revokeParticipantAccess(
+    requisitionId: requisitionId,
+    actorId: actorId,
+  );
+
+  @override
+  Future<void> deleteRequisition(String requisitionId) =>
+      _service.deleteRequisition(requisitionId);
+
+  @override
   Future<void> linkCase({
     required String requisitionId,
     required int? externalCaseId,

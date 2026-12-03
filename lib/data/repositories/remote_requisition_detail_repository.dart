@@ -93,6 +93,14 @@ class RemoteRequisitionDetailRepository implements RequisitionDetailRepository {
       _offlineSyncService?.progress ?? const Stream.empty();
 
   @override
+  void forgetRequisition(String requisitionId) {
+    _cachedRemoteDetails.remove(requisitionId);
+    _cachedLocalEvidence.remove(requisitionId);
+    _imported.remove(requisitionId);
+    _deletedEvidenceIds.remove(requisitionId);
+  }
+
+  @override
   Future<int> syncPendingEvidence({required String requisitionId}) =>
       _syncService?.retryPendingEvidence(requisitionId: requisitionId) ??
       Future<int>.value(0);

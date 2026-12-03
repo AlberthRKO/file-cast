@@ -558,4 +558,28 @@ final class RequisitionDetail {
       updatedAt: updatedAt,
     );
   }
+
+  RequisitionDetail withoutParticipant(String actorId) => RequisitionDetail(
+    requisition: requisition,
+    division: division,
+    subjects: subjects,
+    subjectDetails: subjectDetails,
+    caseSubjects: caseSubjects,
+    participants: List.unmodifiable(
+      participants.where((participant) => participant.actorId != actorId),
+    ),
+    caseInfo: caseInfo,
+    personInfo: personInfo,
+    sessionId: sessionId,
+    evidence: evidence,
+    sessions: sessions,
+    description: description,
+    procedureAt: procedureAt,
+    locationLabel: locationLabel,
+    latitude: latitude,
+    longitude: longitude,
+    version: version,
+    createdAt: createdAt,
+    updatedAt: updatedAt,
+  );
 }

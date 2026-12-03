@@ -27,6 +27,7 @@ class OfflineFirstRequisitionRepository implements RequisitionRepository {
   final ConnectivityRepository _connectivity;
   final Map<String, Future<void>> _catalogWarmups = {};
   final Map<String, Future<void>> _detailWarmups = {};
+  final Set<String> _deletedRequisitionIds = {};
 
   @override
   Future<RequisitionPage> getRequisitions({
@@ -243,7 +244,9 @@ class OfflineFirstRequisitionRepository implements RequisitionRepository {
     RequisitionStatus? status,
     Object? remoteError,
   }) async {
-    final cached = await _local.cachedRequisitions();
+    final cached = (await _local.cachedRequisitions())
+        .where((record) => !_deletedRequisitionIds.contains(record.id))
+        .toList(growable: false);
     if (cached.isEmpty) {
       if (remoteError != null) throw remoteError;
       throw StateError(
@@ -373,6 +376,27 @@ class OfflineFirstRequisitionRepository implements RequisitionRepository {
     actorId: actorId,
     role: role,
   );
+
+  @override
+  Future<void> revokeParticipantAccess({
+    required String requisitionId,
+    required String actorId,
+  }) => _remote.revokeParticipantAccess(
+    requisitionId: requisitionId,
+    actorId: actorId,
+  );
+
+  @override
+  Future<void> deleteRequisition(String requisitionId) async {
+    await _remote.deleteRequisition(requisitionId);
+    _deletedRequisitionIds.add(requisitionId);
+    try {
+      await _local.removeRequisitionCache(requisitionId);
+    } on Object {
+      // El servidor ya confirmó la baja; el catálogo se reconciliará al
+      // consultar nuevamente en línea.
+    }
+  }
 
   @override
   Future<void> linkCase({
