@@ -244,6 +244,41 @@ class _ParticipantRoleCard extends StatelessWidget {
                   onChangeRole(participant, role),
                 ),
               );
+              final controls = Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  roleControl,
+                  if (canRemove) ...[
+                    const SizedBox(width: AppSpace.xs),
+                    IconButton(
+                      tooltip: 'Quitar acceso',
+                      onPressed: isChanging
+                          ? null
+                          : () => unawaited(onRevokeAccess(participant)),
+                      style: IconButton.styleFrom(
+                        foregroundColor: theme.colorScheme.error,
+                        backgroundColor: Colors.transparent,
+                        shape: CircleBorder(
+                          side: BorderSide(
+                            color: theme.colorScheme.error,
+                            width: 1.2,
+                          ),
+                        ),
+                        minimumSize: const Size.square(AppSize.minTouchTarget),
+                      ),
+                      icon: SvgPicture.asset(
+                        'assets/images/icons/userFaltas.svg',
+                        width: AppSize.iconM,
+                        height: AppSize.iconM,
+                        colorFilter: ColorFilter.mode(
+                          theme.colorScheme.error,
+                          BlendMode.srcIn,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              );
 
               if (constraints.maxWidth < 440 || largeText) {
                 return Column(
@@ -253,7 +288,7 @@ class _ParticipantRoleCard extends StatelessWidget {
                     const SizedBox(height: AppSpace.s),
                     Align(
                       alignment: Alignment.centerLeft,
-                      child: roleControl,
+                      child: controls,
                     ),
                   ],
                 );
@@ -263,28 +298,11 @@ class _ParticipantRoleCard extends StatelessWidget {
                 children: [
                   Expanded(child: identity),
                   const SizedBox(width: AppSpace.s),
-                  roleControl,
+                  controls,
                 ],
               );
             },
           ),
-          if (canRemove) ...[
-            const SizedBox(height: AppSpace.s),
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton.icon(
-                onPressed: isChanging
-                    ? null
-                    : () => unawaited(onRevokeAccess(participant)),
-                icon: const Icon(Icons.person_remove_outlined),
-                label: const Text('Quitar acceso'),
-                style: TextButton.styleFrom(
-                  foregroundColor: theme.colorScheme.error,
-                  minimumSize: const Size(0, AppSize.minTouchTarget),
-                ),
-              ),
-            ),
-          ],
           if (errorMessage != null && errorMessage!.isNotEmpty) ...[
             const SizedBox(height: AppSpace.s),
             Text(
@@ -347,8 +365,6 @@ class _ParticipantIdentity extends StatelessWidget {
               ],
               Text(
                 name.toUpperCase(),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.bodyMedium?.copyWith(
                   fontWeight: FontWeight.w600,
                 ),

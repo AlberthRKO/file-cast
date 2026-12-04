@@ -55,7 +55,7 @@ class RequisitionFilters extends StatelessWidget {
         labelStyle: theme.textTheme.bodyMedium?.copyWith(
           color: theme.primaryColor.withValues(alpha: 0.55),
         ),
-        prefixIcon: _ThemedSvgIcon(assetName: 'estado.svg'),
+        prefixIcon: const _ThemedSvgIcon(assetName: 'estado.svg'),
       ),
       items: const [
         DropdownMenuItem(child: Text('Todos los estados')),
@@ -130,12 +130,45 @@ class RequisitionFilters extends StatelessWidget {
       label: const Text('Limpiar'),
     );
 
-    final mineField = CheckboxListTile(
-      value: mineOnly,
-      onChanged: (value) => onMineOnlyChanged?.call(value ?? false),
-      controlAffinity: ListTileControlAffinity.leading,
-      contentPadding: EdgeInsets.zero,
-      title: const Text('Mis Requisas'),
+    final mineField = Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: MergeSemantics(
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(AppRadius.s),
+            onTap: onMineOnlyChanged == null
+                ? null
+                : () => onMineOnlyChanged?.call(!mineOnly),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(
+                minHeight: AppSize.minTouchTarget,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: AppSpace.xs),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox(
+                      width: 30,
+                      height: 30,
+                      child: Checkbox(
+                        value: mineOnly,
+                        onChanged: (value) =>
+                            onMineOnlyChanged?.call(value ?? false),
+                        visualDensity: VisualDensity.compact,
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                    ),
+                    const SizedBox(width: AppSpace.xs),
+                    Text('Mis Requisas', style: theme.textTheme.bodyMedium),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
 
     if (vertical) {

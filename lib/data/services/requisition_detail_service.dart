@@ -1,6 +1,6 @@
 import 'dart:convert';
+import 'dart:math';
 
-import 'package:crypto/crypto.dart' as crypto;
 import 'package:file_cast/core/errors/either.dart';
 import 'package:file_cast/core/network/http.dart';
 import 'package:file_cast/data/services/remote_request_exception.dart';
@@ -12,9 +12,22 @@ import 'package:file_cast/domain/models/requisition_detail.dart';
 /// El backend devuelve el detalle dentro de `response.data`; este servicio
 /// convierte ese DTO en modelos de dominio antes de entregarlo al repositorio.
 class RequisitionDetailService {
-  const RequisitionDetailService({required Http http}) : _http = http;
+  RequisitionDetailService({required Http http}) : _http = http;
 
   final Http _http;
+  final Random _random = Random.secure();
+
+  // Una acción nueva obtiene una clave nueva; Http conserva la misma clave
+  // si reintenta esta solicitud tras renovar el token.
+  String _idempotencyKey(
+    String operation,
+    String requisitionId,
+    String evidenceId,
+  ) {
+    final suffix = _random.nextInt(0x7fffffff).toRadixString(36);
+    return '$operation-$requisitionId-$evidenceId-'
+        '${DateTime.now().microsecondsSinceEpoch}-$suffix';
+  }
 
   Future<RequisitionDetail> getDetail(String requisitionId) async {
     return (await getDetailSnapshot(requisitionId)).detail;
@@ -57,7 +70,11 @@ class RequisitionDetailService {
       '/api/v1/requisitions/$requisitionId/evidences/$evidenceId',
       method: HttpMethod.delete,
       headers: {
-        'Idempotency-Key': 'delete-evidence-$requisitionId-$evidenceId',
+        'Idempotency-Key': _idempotencyKey(
+          'delete-evidence',
+          requisitionId,
+          evidenceId,
+        ),
       },
       onSucces: (_) {},
     );
@@ -85,9 +102,11 @@ class RequisitionDetailService {
       '/api/v1/requisitions/$requisitionId/evidences/$evidenceId/name',
       method: HttpMethod.patch,
       headers: {
-        'Idempotency-Key':
-            'rename-evidence-$requisitionId-$evidenceId-'
-            '${crypto.sha256.convert(utf8.encode(displayName.trim())).toString().substring(0, 24)}',
+        'Idempotency-Key': _idempotencyKey(
+          'rename-evidence',
+          requisitionId,
+          evidenceId,
+        ),
       },
       body: {'displayName': displayName.trim()},
       onSucces: (body) {
@@ -117,7 +136,11 @@ class RequisitionDetailService {
       '/api/v1/requisitions/$requisitionId/evidences/$evidenceId/subjects',
       method: HttpMethod.put,
       headers: {
-        'Idempotency-Key': 'evidence-subjects-$requisitionId-$evidenceId',
+        'Idempotency-Key': _idempotencyKey(
+          'evidence-subjects',
+          requisitionId,
+          evidenceId,
+        ),
       },
       body: {'personIds': personIds},
       onSucces: (body) {

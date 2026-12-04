@@ -1227,7 +1227,11 @@ class RequisitionDetailViewModel extends ChangeNotifier {
     if (isWorkingOffline) {
       return 'La requisa sólo puede finalizarse cuando exista conexión con el servidor.';
     }
-    if (_isFinalizing || _disposed || !canFinalize) return null;
+    if (_disposed) return 'El detalle de la requisa ya no está disponible.';
+    if (_isFinalizing) return 'Ya se está finalizando la requisa.';
+    if (!canFinalize) {
+      return 'La requisa no se puede finalizar en su estado actual.';
+    }
     if (!canSeal) {
       const message =
           'No se puede sellar mientras existan evidencias pendientes de sincronización.';
@@ -1240,7 +1244,16 @@ class RequisitionDetailViewModel extends ChangeNotifier {
     if (!_disposed) notifyListeners();
     try {
       await _requisitionRepository.finalizeRequisition(requisitionId);
-      await _reloadSilently();
+      try {
+        _detail = await _repository.refreshDetail(requisitionId);
+        _updateUploadStatusPolling();
+        _phase = RequisitionDetailPhase.content;
+        _clearUploadStateWhenNoPendingEvidence();
+      } catch (_) {
+        // La finalización fue confirmada. La lectura posterior se reintenta
+        // sin presentar la mutación como fallida ni pedir repetirla.
+        unawaited(refresh());
+      }
       return null;
     } catch (error) {
       final message = _messageFromError(
@@ -1355,8 +1368,8 @@ class RequisitionDetailViewModel extends ChangeNotifier {
         _clearUploadStateWhenNoPendingEvidence();
       } catch (_) {
         // El vínculo ya fue confirmado por el backend. Si la lectura remota
-        // posterior falla, conservamos el detalle visible y permitimos que el
-        // siguiente refresh lo actualice sin provocar un segundo vínculo.
+        // posterior falla, reintentamos la lectura sin repetir el vínculo.
+        unawaited(refresh());
       }
       _caseLinkQuery = '';
       _selectedCaseLinkCandidate = null;
@@ -1449,7 +1462,16 @@ class RequisitionDetailViewModel extends ChangeNotifier {
         ci: candidate.ci,
         role: role,
       );
-      await _reloadSilently();
+      try {
+        _detail = await _repository.refreshDetail(requisitionId);
+        _updateUploadStatusPolling();
+        _phase = RequisitionDetailPhase.content;
+        _clearUploadStateWhenNoPendingEvidence();
+      } catch (_) {
+        // El alta ya se confirmó; se conserva el resultado y se vuelve a
+        // consultar el detalle sin duplicar la solicitud de escritura.
+        unawaited(refresh());
+      }
       _participantQuery = '';
       _participantCandidate = null;
       _participantSearchPhase = ParticipantSearchPhase.initial;
@@ -1522,7 +1544,8 @@ class RequisitionDetailViewModel extends ChangeNotifier {
         _updateUploadStatusPolling();
         _phase = RequisitionDetailPhase.content;
       } catch (_) {
-        // El PATCH confirmó el cambio; conserva ese rol hasta la próxima lectura.
+        // El PATCH confirmó el cambio; conserva ese rol y reintenta la lectura.
+        unawaited(refresh());
       }
       return null;
     } catch (error) {
@@ -1590,7 +1613,8 @@ class RequisitionDetailViewModel extends ChangeNotifier {
       try {
         _detail = await _repository.refreshDetail(requisitionId);
       } on Object {
-        // La baja fue confirmada; se conserva la lista sin el participante.
+        // La baja fue confirmada; se conserva la lista y se reintenta la lectura.
+        unawaited(refresh());
       }
       return null;
     } catch (error) {

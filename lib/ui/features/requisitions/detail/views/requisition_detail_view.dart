@@ -591,25 +591,23 @@ class _RequisitionDetailViewState extends State<RequisitionDetailView> {
   }
 
   Future<void> _finalize(BuildContext context) async {
-    final confirmed = await showAppModalBottomSheet<bool>(
+    final result = await showAppModalBottomSheet<Object?>(
       context: context,
+      isDismissible: false,
+      enableDrag: false,
       maxWidth: 520,
-      builder: (sheetContext) => _ConfirmDetailFinalizeSheet(
-        onCancel: () => Navigator.of(sheetContext).pop(false),
-        onConfirm: () => Navigator.of(sheetContext).pop(true),
+      builder: (_) => _ConfirmDetailFinalizeSheet(
+        onConfirm: viewModel.finalizeRequisition,
       ),
     );
-    if (confirmed != true || !context.mounted) return;
-
-    final error = await viewModel.finalizeRequisition();
     if (!context.mounted) return;
-    if (error == null) {
+    if (result == true) {
       await showAppSuccessBottomSheet(
         context,
         'La requisa fue finalizada y sellada correctamente.',
       );
-    } else {
-      await showAppErrorBottomSheet(context, error);
+    } else if (result is String) {
+      await showAppErrorBottomSheet(context, result);
     }
   }
 
@@ -3864,54 +3862,82 @@ class _AcquisitionActionSheet extends StatelessWidget {
   }
 }
 
-class _ConfirmDetailFinalizeSheet extends StatelessWidget {
+class _ConfirmDetailFinalizeSheet extends StatefulWidget {
   const _ConfirmDetailFinalizeSheet({
-    required this.onCancel,
     required this.onConfirm,
   });
 
-  final VoidCallback onCancel;
-  final VoidCallback onConfirm;
+  final Future<String?> Function() onConfirm;
+
+  @override
+  State<_ConfirmDetailFinalizeSheet> createState() =>
+      _ConfirmDetailFinalizeSheetState();
+}
+
+class _ConfirmDetailFinalizeSheetState
+    extends State<_ConfirmDetailFinalizeSheet> {
+  bool _isSubmitting = false;
+
+  Future<void> _confirm() async {
+    if (_isSubmitting) return;
+    setState(() => _isSubmitting = true);
+    final error = await widget.onConfirm();
+    if (!mounted) return;
+    setState(() => _isSubmitting = false);
+    Navigator.of(context).pop(error ?? true);
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Material(
-      color: theme.cardColor,
-      borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.all(AppSpace.l),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text('Finalizar y sellar', style: theme.textTheme.titleLarge),
-              const SizedBox(height: AppSpace.s),
-              const Text(
-                'Esta acción cierra la requisa y no permite agregar nuevas evidencias. ¿Deseas continuar?',
-              ),
-              const SizedBox(height: AppSpace.l),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: onCancel,
-                      child: const Text('Cancelar'),
+    return PopScope(
+      canPop: !_isSubmitting,
+      child: Material(
+        color: theme.cardColor,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        child: SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.all(AppSpace.l),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('Finalizar y sellar', style: theme.textTheme.titleLarge),
+                const SizedBox(height: AppSpace.s),
+                const Text(
+                  'Esta acción cierra la requisa y no permite agregar nuevas evidencias. ¿Deseas continuar?',
+                ),
+                const SizedBox(height: AppSpace.l),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: _isSubmitting
+                            ? null
+                            : () => Navigator.of(context).pop(),
+                        child: const Text('Cancelar'),
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: AppSpace.s),
-                  Expanded(
-                    child: FilledButton.icon(
-                      onPressed: onConfirm,
-                      icon: const Icon(Icons.lock_outline),
-                      label: const Text('Sellar'),
+                    const SizedBox(width: AppSpace.s),
+                    Expanded(
+                      child: FilledButton.icon(
+                        onPressed: _isSubmitting ? null : _confirm,
+                        icon: _isSubmitting
+                            ? const SizedBox.square(
+                                dimension: AppSize.iconS,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Icon(Icons.lock_outline),
+                        label: Text(_isSubmitting ? 'Sellando…' : 'Sellar'),
+                      ),
                     ),
-                  ),
-                ],
-              ),
-            ],
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       ),

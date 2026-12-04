@@ -175,7 +175,7 @@ class _IdentityRow extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Wrap(
-                spacing: AppSpace.xs,
+                spacing: AppSpace.s,
                 runSpacing: 2,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
@@ -221,7 +221,7 @@ class _GlobalScopeBadge extends StatelessWidget {
       ),
       child: Padding(
         padding: const EdgeInsets.symmetric(
-          horizontal: AppSpace.xs,
+          horizontal: AppSpace.m,
           vertical: 2,
         ),
         child: Text(

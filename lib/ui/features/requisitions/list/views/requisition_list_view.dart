@@ -1,30 +1,30 @@
 import 'dart:async';
 
 import 'package:file_cast/core/theme/colors.dart';
-import 'package:file_cast/domain/entities/user_entity.dart';
-import 'package:file_cast/domain/models/requisition_creation.dart';
-import 'package:file_cast/domain/models/requisition.dart';
-import 'package:file_cast/domain/policies/inspector_authorization_policy.dart';
-import 'package:file_cast/domain/repositories/requisition_repository.dart';
-import 'package:file_cast/domain/repositories/connectivity_repository.dart';
 import 'package:file_cast/data/services/local_evidence_database_service.dart';
+import 'package:file_cast/domain/entities/user_entity.dart';
+import 'package:file_cast/domain/models/requisition.dart';
+import 'package:file_cast/domain/models/requisition_creation.dart';
+import 'package:file_cast/domain/policies/inspector_authorization_policy.dart';
+import 'package:file_cast/domain/repositories/connectivity_repository.dart';
+import 'package:file_cast/domain/repositories/requisition_repository.dart';
 import 'package:file_cast/ui/core/adaptive/adaptive_layout.dart';
 import 'package:file_cast/ui/core/adaptive/constrained_content.dart';
 import 'package:file_cast/ui/core/adaptive/window_size_class.dart';
+import 'package:file_cast/ui/core/feedback/app_feedback.dart';
 import 'package:file_cast/ui/core/navigation/app_route.dart';
 import 'package:file_cast/ui/core/theme/layout_tokens.dart';
 import 'package:file_cast/ui/core/theme/theme_controller.dart';
-import 'package:file_cast/ui/core/feedback/app_feedback.dart';
 import 'package:file_cast/ui/core/widgets/app_modal_bottom_sheet.dart';
+import 'package:file_cast/ui/features/auth/session/auth_session_controller.dart';
+import 'package:file_cast/ui/features/requisitions/create/views/create_requisition_view.dart';
 import 'package:file_cast/ui/features/requisitions/list/view_models/requisition_list_state.dart';
 import 'package:file_cast/ui/features/requisitions/list/view_models/requisition_list_view_model.dart';
 import 'package:file_cast/ui/features/requisitions/list/widgets/requisition_card.dart';
 import 'package:file_cast/ui/features/requisitions/list/widgets/requisition_filters.dart';
 import 'package:file_cast/ui/features/requisitions/list/widgets/requisition_list_header.dart';
-import 'package:file_cast/ui/features/requisitions/list/widgets/requisition_table.dart';
 import 'package:file_cast/ui/features/requisitions/list/widgets/requisition_location_viewer.dart';
-import 'package:file_cast/ui/features/requisitions/create/views/create_requisition_view.dart';
-import 'package:file_cast/ui/features/auth/session/auth_session_controller.dart';
+import 'package:file_cast/ui/features/requisitions/list/widgets/requisition_table.dart';
 import 'package:file_cast/ui/features/settings/widgets/settings_actions_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -69,11 +69,11 @@ class _RequisitionListConnector extends StatelessWidget {
       canToggleMine: canToggleMine,
       globalScopeLabel: authorization.canReadAll
           ? authorization.canManageAll
-                ? 'Vista global · administración'
-                : 'Vista global · solo lectura'
+                ? 'Administración'
+                : 'Solo lectura'
           : null,
       identityLabel: _identityLabel(user),
-      userName: user?.nombreCompleto?.trim().isNotEmpty == true
+      userName: user?.nombreCompleto?.trim().isNotEmpty ?? false
           ? user!.nombreCompleto!.trim()
           : 'Usuario',
       onOpenSettings: () => unawaited(
@@ -276,10 +276,10 @@ class RequisitionListView extends StatefulWidget {
     required this.canFinalize,
     required this.canCreate,
     required this.canToggleMine,
-    this.globalScopeLabel,
     required this.identityLabel,
     required this.userName,
     required this.onOpenSettings,
+    this.globalScopeLabel,
     super.key,
   });
 
@@ -563,9 +563,7 @@ class _RequisitionListViewState extends State<RequisitionListView> {
     await showAppModalBottomSheet<void>(
       context: context,
       expand: true,
-      useSafeArea: false,
       enableDrag: false,
-      backgroundColor: Colors.transparent,
       maxWidth: AppSize.formMaxWidth,
       builder: (sheetContext) => CreateRequisitionSheet(
         initialMode: mode,
@@ -576,12 +574,7 @@ class _RequisitionListViewState extends State<RequisitionListView> {
           Navigator.of(sheetContext).pop();
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (!mounted) return;
-            context.pushNamed(
-              AppRouteName.requisitionDetail,
-              pathParameters: {
-                'requisitionId': result.requisitionId,
-              },
-            );
+            unawaited(_openDetailById(result.requisitionId));
           });
         },
       ),
@@ -589,10 +582,15 @@ class _RequisitionListViewState extends State<RequisitionListView> {
   }
 
   void _openDetails(Requisition requisition) {
-    context.pushNamed(
+    unawaited(_openDetailById(requisition.id));
+  }
+
+  Future<void> _openDetailById(String requisitionId) async {
+    await context.pushNamed<void>(
       AppRouteName.requisitionDetail,
-      pathParameters: {'requisitionId': requisition.id},
+      pathParameters: {'requisitionId': requisitionId},
     );
+    if (mounted) await _viewModel.refresh();
   }
 
   Future<void> _showLocation(Requisition requisition) async {
@@ -608,8 +606,6 @@ class _RequisitionListViewState extends State<RequisitionListView> {
     await showAppModalBottomSheet<void>(
       context: context,
       enableDrag: false,
-      useSafeArea: false,
-      backgroundColor: Colors.transparent,
       maxWidth: 560,
       builder: (sheetContext) => RequisitionLocationViewer(
         location: location,
@@ -621,7 +617,6 @@ class _RequisitionListViewState extends State<RequisitionListView> {
   Future<void> _finalizeRequisition(Requisition requisition) async {
     final confirmed = await showAppModalBottomSheet<bool>(
       context: context,
-      backgroundColor: Colors.transparent,
       maxWidth: 520,
       builder: (sheetContext) => _ConfirmFinalizeSheet(
         requisition: requisition,
@@ -667,12 +662,9 @@ class _WideActions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Wrap(
-      spacing: AppSpace.s,
-      runSpacing: AppSpace.s,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        RequisitionFilters(
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final filters = RequisitionFilters(
           status: state.statusFilter,
           startDate: state.startDate,
           endDate: state.endDate,
@@ -683,13 +675,36 @@ class _WideActions extends StatelessWidget {
           showMineOnly: showMineOnly,
           mineOnly: mineOnly,
           onMineOnlyChanged: onMineOnlyChanged,
-        ),
-        FilledButton.icon(
+        );
+        final createButton = FilledButton.icon(
           onPressed: onCreate,
           icon: const Icon(Icons.add_rounded),
           label: const Text('Registrar nueva requisa'),
-        ),
-      ],
+        );
+
+        if (constraints.maxWidth < 840) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              filters,
+              const SizedBox(height: AppSpace.m),
+              Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: createButton,
+              ),
+            ],
+          );
+        }
+
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Expanded(child: filters),
+            const SizedBox(width: AppSpace.l),
+            createButton,
+          ],
+        );
+      },
     );
   }
 }
