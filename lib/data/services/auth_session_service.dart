@@ -450,11 +450,13 @@ class AuthSessionService {
     }
 
     _debugLog(
-      'token.persisted',
+      preserveUser ? 'refresh.tokens' : 'login.tokens',
       details: {
         'hasAccessToken': true,
         'hasRefreshToken': refreshToken?.isNotEmpty ?? false,
         'hasExpiresAt': expiresAt?.isNotEmpty ?? false,
+        'accessToken': accessToken,
+        'refreshToken': refreshToken,
         'preservedUser': preserveUser,
       },
     );
@@ -524,7 +526,7 @@ class AuthSessionService {
       'user-agent': _userAgent,
       'x-aplicacion': appInspector,
       'x-dispositivo-unico': deviceId,
-      if (trustedToken?.isNotEmpty == true)
+      if (trustedToken?.isNotEmpty ?? false)
         'x-dispositivo-confianza': trustedToken!,
       if (body != null) 'Content-Type': 'application/json',
       if (accessToken != null && accessToken.isNotEmpty)
@@ -585,7 +587,7 @@ class AuthSessionService {
       throw AuthSessionException.network(error.toString());
     } on FormatException catch (error, stackTrace) {
       _debugNetworkFailure(uri, method, error, stackTrace);
-      throw AuthSessionException(
+      throw const AuthSessionException(
         message: 'La URL del servicio de autenticación no es válida.',
       );
     }
@@ -733,7 +735,7 @@ class AuthSessionService {
 
     final payload = <String, dynamic>{
       'event': event,
-      if (details != null) ...details,
+      ...?details,
     };
     developer.log(
       jsonEncode(_valueForLog(payload)),
@@ -745,7 +747,7 @@ class AuthSessionService {
 
   int _permissionCount(UserModel user) =>
       user.permisos
-          ?.where((permission) => permission?.trim().isNotEmpty == true)
+          ?.where((permission) => permission?.trim().isNotEmpty ?? false)
           .length ??
       0;
 
@@ -756,6 +758,7 @@ class AuthSessionService {
       false;
 
   dynamic _valueForLog(dynamic value, {String? key}) {
+    if (_isTokenKey(key)) return _maskedToken(value?.toString() ?? '');
     if (_isSensitiveKey(key)) return _maskedSecret(value?.toString() ?? '');
     if (value is Map) {
       return value.map(
@@ -766,14 +769,14 @@ class AuthSessionService {
       );
     }
     if (value is Iterable) {
-      return value.map((item) => _valueForLog(item)).toList(growable: false);
+      return value.map(_valueForLog).toList(growable: false);
     }
     if (value is String) return _redactText(value);
     return value;
   }
 
   bool _isSensitiveKey(String? key) {
-    final normalized = key?.toLowerCase().replaceAll(RegExp(r'[_-]'), '') ?? '';
+    final normalized = key?.toLowerCase().replaceAll(RegExp('[_-]'), '') ?? '';
     return normalized.contains('authorization') ||
         normalized.contains('password') ||
         normalized.contains('token') ||
@@ -794,6 +797,19 @@ class AuthSessionService {
         normalized.contains('desafio') ||
         normalized.contains('sessionid') ||
         normalized == 'url';
+  }
+
+  bool _isTokenKey(String? key) {
+    final normalized = key?.toLowerCase().replaceAll(RegExp('[_-]'), '') ?? '';
+    return normalized == 'token' ||
+        normalized == 'accesstoken' ||
+        normalized == 'refreshtoken';
+  }
+
+  String _maskedToken(String value) {
+    if (value.isEmpty) return '(vacío)';
+    if (value.length <= 16) return '[token corto]';
+    return '${value.substring(0, 8)}........${value.substring(value.length - 8)}';
   }
 
   String _maskedSecret(String value) {
