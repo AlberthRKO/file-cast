@@ -797,6 +797,11 @@ class _RequisitionDetailViewState extends State<RequisitionDetailView> {
           evidence,
           administrativeReason: administrativeReason,
         ),
+        prepareWithProgress: (onProgress) => viewModel.prepareEvidencePreview(
+          evidence,
+          administrativeReason: administrativeReason,
+          onProgress: onProgress,
+        ),
         disposePreview: viewModel.disposeEvidencePreview,
         audioPlaybackService: context.read<AudioPlaybackService>(),
       );

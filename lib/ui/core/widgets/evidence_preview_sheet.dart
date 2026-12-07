@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:file_cast/domain/models/requisition_detail.dart';
+import 'package:file_cast/domain/models/evidence_offline_sync.dart';
 import 'package:file_cast/domain/services/evidence_preview_service.dart';
 import 'package:file_cast/domain/services/audio_playback_service.dart';
 import 'package:file_cast/ui/core/theme/layout_tokens.dart';
@@ -18,6 +19,7 @@ class EvidencePreviewSheet extends StatefulWidget {
   const EvidencePreviewSheet({
     required this.evidence,
     required this.prepare,
+    this.prepareWithProgress,
     required this.disposePreview,
     required this.audioPlaybackService,
     this.showHandle = false,
@@ -26,6 +28,10 @@ class EvidencePreviewSheet extends StatefulWidget {
 
   final RequisitionEvidence evidence;
   final Future<PreparedEvidencePreview> Function() prepare;
+  final Future<PreparedEvidencePreview> Function(
+    void Function(EvidenceOfflineSyncStage stage, double? downloadFraction),
+  )?
+  prepareWithProgress;
   final Future<void> Function(PreparedEvidencePreview preview) disposePreview;
   final AudioPlaybackService audioPlaybackService;
   final bool showHandle;
@@ -40,6 +46,8 @@ class _EvidencePreviewSheetState extends State<EvidencePreviewSheet> {
   int _preparationGeneration = 0;
   double? _mediaAspectRatio;
   bool _closing = false;
+  EvidenceOfflineSyncStage _loadingStage = EvidenceOfflineSyncStage.preparing;
+  double? _downloadFraction;
 
   bool get _needsNativeViewerTeardown {
     final extension = widget.evidence.name.toLowerCase().split('.').last;
@@ -99,9 +107,28 @@ class _EvidencePreviewSheetState extends State<EvidencePreviewSheet> {
   Future<PreparedEvidencePreview> _startPreparation() {
     final generation = ++_preparationGeneration;
     var timedOut = false;
-    final preparation = widget.prepare();
+    _loadingStage = EvidenceOfflineSyncStage.preparing;
+    _downloadFraction = null;
+    final preparation =
+        widget.prepareWithProgress?.call((stage, downloadFraction) {
+          if (timedOut || !mounted || generation != _preparationGeneration) {
+            return;
+          }
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted || timedOut || generation != _preparationGeneration) {
+              return;
+            }
+            setState(() {
+              _loadingStage = stage;
+              _downloadFraction = downloadFraction;
+            });
+          });
+        }) ??
+        widget.prepare();
     final future = preparation.timeout(
-      const Duration(seconds: 90),
+      widget.prepareWithProgress == null
+          ? const Duration(seconds: 90)
+          : const Duration(minutes: 15),
       onTimeout: () {
         timedOut = true;
         throw TimeoutException(
@@ -199,7 +226,10 @@ class _EvidencePreviewSheetState extends State<EvidencePreviewSheet> {
                           builder: (context, snapshot) {
                             if (snapshot.connectionState !=
                                 ConnectionState.done) {
-                              return const _PreviewLoading();
+                              return _PreviewLoading(
+                                stage: _loadingStage,
+                                downloadFraction: _downloadFraction,
+                              );
                             }
                             if (snapshot.hasError || !snapshot.hasData) {
                               return _PreviewError(
@@ -351,16 +381,35 @@ class _PreviewContent extends StatelessWidget {
 }
 
 class _PreviewLoading extends StatelessWidget {
-  const _PreviewLoading();
+  const _PreviewLoading({required this.stage, this.downloadFraction});
+
+  final EvidenceOfflineSyncStage stage;
+  final double? downloadFraction;
 
   @override
-  Widget build(BuildContext context) => const Center(
+  Widget build(BuildContext context) => Center(
     child: Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        CircularProgressIndicator(),
-        SizedBox(height: AppSpace.m),
-        Text('Preparando vista previa segura…'),
+        CircularProgressIndicator(
+          value: stage == EvidenceOfflineSyncStage.downloading
+              ? downloadFraction
+              : null,
+        ),
+        const SizedBox(height: AppSpace.m),
+        Text(switch (stage) {
+          EvidenceOfflineSyncStage.downloading => 'Descargando evidencia…',
+          EvidenceOfflineSyncStage.securing =>
+            'Verificando y guardando copia cifrada…',
+          EvidenceOfflineSyncStage.preparing ||
+          EvidenceOfflineSyncStage.completed ||
+          EvidenceOfflineSyncStage.error => 'Preparando vista previa segura…',
+        }),
+        if (stage == EvidenceOfflineSyncStage.downloading &&
+            downloadFraction != null) ...[
+          const SizedBox(height: AppSpace.xs),
+          Text('${(downloadFraction! * 100).round()} %'),
+        ],
       ],
     ),
   );

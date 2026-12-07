@@ -294,9 +294,10 @@ class EvidenceOfflineSyncService {
         completed: completed,
         skipped: skipped,
         failed: failed,
-        stage: EvidenceOfflineSyncStage.downloading,
+        stage: EvidenceOfflineSyncStage.preparing,
         isActive: true,
         currentFileName: item.name,
+        currentEvidenceId: item.id,
         scope: scope,
         showSystemProgress: false,
       );
@@ -305,7 +306,32 @@ class EvidenceOfflineSyncService {
         if (await _isUsableLocalCopy(persisted, item)) {
           skipped += 1;
         } else {
-          await _recoverEvidence(item);
+          var lastPercent = -1;
+          await _recoverEvidence(item, (stage, received, totalBytes) {
+            final percent = totalBytes == null || totalBytes <= 0
+                ? -1
+                : ((received ?? 0) * 100 ~/ totalBytes).clamp(0, 100).toInt();
+            if (stage == EvidenceOfflineSyncStage.downloading &&
+                percent == lastPercent) {
+              return;
+            }
+            lastPercent = percent;
+            _emit(
+              requisitionId: requisitionId,
+              total: total,
+              completed: completed,
+              skipped: skipped,
+              failed: failed,
+              stage: stage,
+              isActive: true,
+              currentFileName: item.name,
+              currentEvidenceId: item.id,
+              receivedBytes: received,
+              totalBytes: totalBytes,
+              scope: scope,
+              showSystemProgress: false,
+            );
+          });
           completed += 1;
         }
       } catch (error) {
@@ -372,7 +398,11 @@ class EvidenceOfflineSyncService {
     return actualHash.toString().toLowerCase() == expectedHash;
   }
 
-  Future<void> _recoverEvidence(RequisitionEvidence evidence) async {
+  Future<void> _recoverEvidence(
+    RequisitionEvidence evidence,
+    void Function(EvidenceOfflineSyncStage stage, int? received, int? total)
+    onProgress,
+  ) async {
     final url = evidence.contentUrl;
     if (url == null || url.isEmpty) {
       throw StateError('La evidencia no tiene una ruta de contenido.');
@@ -405,11 +435,15 @@ class EvidenceOfflineSyncService {
     final targetFile = File(targetPath);
     var targetInstalled = false;
     try {
+      onProgress(EvidenceOfflineSyncStage.downloading, 0, evidence.byteLength);
       await _http.downloadToFile(
         url,
         temporaryPath,
         expectedBytes: evidence.byteLength,
+        onProgress: (received, total) =>
+            onProgress(EvidenceOfflineSyncStage.downloading, received, total),
       );
+      onProgress(EvidenceOfflineSyncStage.securing, null, null);
       final ciphertextSha256 =
           (await crypto.sha256
                   .bind(
@@ -490,6 +524,9 @@ class EvidenceOfflineSyncService {
     required EvidenceOfflineSyncStage stage,
     required bool isActive,
     String? currentFileName,
+    String? currentEvidenceId,
+    int? receivedBytes,
+    int? totalBytes,
     String? errorMessage,
     List<String> errors = const [],
     EvidenceOfflineSyncScope scope = EvidenceOfflineSyncScope.requisition,
@@ -506,6 +543,9 @@ class EvidenceOfflineSyncService {
           stage: stage,
           isActive: isActive,
           currentFileName: currentFileName,
+          currentEvidenceId: currentEvidenceId,
+          receivedBytes: receivedBytes,
+          totalBytes: totalBytes,
           errorMessage: errorMessage,
           errors: errors,
           scope: scope,

@@ -252,6 +252,7 @@ class Http {
     required int expectedBytes,
     Duration timeOut = const Duration(seconds: 60),
     Map<String, String> headers = const {},
+    void Function(int received, int total)? onProgress,
   }) async {
     if (expectedBytes <= 0) {
       throw StateError('La evidencia no tiene un tamaño válido.');
@@ -306,6 +307,7 @@ class Http {
       await sink.addStream(
         response.stream.timeout(timeOut).map((chunk) {
           received += chunk.length;
+          onProgress?.call(received, expectedBytes);
           if (received > expectedBytes) {
             throw StateError(
               'La evidencia descargada supera el tamaño esperado.',

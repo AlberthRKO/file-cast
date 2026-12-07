@@ -1,4 +1,10 @@
-enum EvidenceOfflineSyncStage { preparing, downloading, completed, error }
+enum EvidenceOfflineSyncStage {
+  preparing,
+  downloading,
+  securing,
+  completed,
+  error,
+}
 
 enum EvidenceOfflineSyncScope { requisition, selectedEvidence }
 
@@ -13,6 +19,9 @@ final class EvidenceOfflineSyncProgress {
     required this.isActive,
     this.scope = EvidenceOfflineSyncScope.requisition,
     this.currentFileName,
+    this.currentEvidenceId,
+    this.receivedBytes,
+    this.totalBytes,
     this.errorMessage,
     this.errors = const [],
   });
@@ -26,6 +35,9 @@ final class EvidenceOfflineSyncProgress {
   final bool isActive;
   final EvidenceOfflineSyncScope scope;
   final String? currentFileName;
+  final String? currentEvidenceId;
+  final int? receivedBytes;
+  final int? totalBytes;
   final String? errorMessage;
   final List<String> errors;
 
@@ -34,6 +46,13 @@ final class EvidenceOfflineSyncProgress {
   double? get fraction {
     if (total <= 0) return null;
     return (processed / total).clamp(0.0, 1.0).toDouble();
+  }
+
+  double? get downloadFraction {
+    final received = receivedBytes;
+    final total = totalBytes;
+    if (received == null || total == null || total <= 0) return null;
+    return (received / total).clamp(0.0, 1.0).toDouble();
   }
 }
 

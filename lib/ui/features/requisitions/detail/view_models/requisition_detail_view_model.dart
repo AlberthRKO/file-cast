@@ -1040,6 +1040,8 @@ class RequisitionDetailViewModel extends ChangeNotifier {
   Future<PreparedEvidencePreview> prepareEvidencePreview(
     RequisitionEvidence evidence, {
     String? administrativeReason,
+    void Function(EvidenceOfflineSyncStage stage, double? downloadFraction)?
+    onProgress,
   }) async {
     if (!canViewEvidence) {
       throw StateError('No tienes permiso para consultar evidencias.');
@@ -1106,6 +1108,30 @@ class RequisitionDetailViewModel extends ChangeNotifier {
       if (_disposed) return _previewService.prepare(evidenceForPreview);
 
       EvidenceOfflineSyncResult result;
+      final progressSubscription = onProgress == null
+          ? null
+          : _repository.offlineSyncProgress.listen((progress) {
+              if (progress.requisitionId != requisitionId ||
+                  progress.scope != EvidenceOfflineSyncScope.selectedEvidence ||
+                  progress.currentEvidenceId != evidence.id) {
+                return;
+              }
+              switch (progress.stage) {
+                case EvidenceOfflineSyncStage.downloading:
+                  onProgress(
+                    EvidenceOfflineSyncStage.downloading,
+                    progress.downloadFraction,
+                  );
+                  break;
+                case EvidenceOfflineSyncStage.securing:
+                  onProgress(EvidenceOfflineSyncStage.securing, null);
+                  break;
+                case EvidenceOfflineSyncStage.preparing ||
+                    EvidenceOfflineSyncStage.completed ||
+                    EvidenceOfflineSyncStage.error:
+                  break;
+              }
+            });
       try {
         result = await _repository.syncEvidenceForOffline(
           requisitionId: requisitionId,
@@ -1121,6 +1147,8 @@ class RequisitionDetailViewModel extends ChangeNotifier {
                 'No se pudo descargar la evidencia. Puedes intentarlo nuevamente.',
           ),
         );
+      } finally {
+        await progressSubscription?.cancel();
       }
       if (result.hasFailures) {
         final reason = result.errors.isEmpty
@@ -1155,6 +1183,7 @@ class RequisitionDetailViewModel extends ChangeNotifier {
           'Puedes intentarlo nuevamente.',
         );
       }
+      onProgress?.call(EvidenceOfflineSyncStage.preparing, null);
     }
     return _previewService.prepare(
       evidenceForPreview,
