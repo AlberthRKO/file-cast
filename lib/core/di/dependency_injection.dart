@@ -61,20 +61,23 @@ import 'package:provider/single_child_widget.dart';
 
 class DependencyInjection {
   static List<SingleChildWidget> providers({required bool initialDarkMode}) {
+    // Los repositorios y workers conservan estas dependencias durante el
+    // proceso; ProxyProvider debe conservar también sus instancias compartidas.
     return [
       Provider<FlutterSecureStorage>(
         create: (_) => const FlutterSecureStorage(),
       ),
       ProxyProvider<FlutterSecureStorage, SecureStorageService>(
-        update: (_, storage, previous) => SecureStorageService(storage),
+        update: (_, storage, previous) =>
+            previous ?? SecureStorageService(storage),
       ),
       ProxyProvider<SecureStorageService, EvidenceCryptoService>(
         update: (_, storage, previous) =>
-            EvidenceCryptoService(storage: storage),
+            previous ?? EvidenceCryptoService(storage: storage),
       ),
       ProxyProvider<SecureStorageService, LocalEvidenceDatabaseService>(
         update: (_, storage, previous) =>
-            LocalEvidenceDatabaseService(storage: storage),
+            previous ?? LocalEvidenceDatabaseService(storage: storage),
       ),
       Provider<Connectivity>(create: (_) => Connectivity()),
       Provider<InternetChecker>(
@@ -115,11 +118,13 @@ class DependencyInjection {
         update: (_, crypto, previous) => crypto,
       ),
       ProxyProvider<SecureStorageService, AuthSessionService>(
-        update: (_, storage, previous) => AuthSessionService(
-          client: http.Client(),
-          storage: storage,
-          baseUrl: Config.baseUrlAuth,
-        ),
+        update: (_, storage, previous) =>
+            previous ??
+            AuthSessionService(
+              client: http.Client(),
+              storage: storage,
+              baseUrl: Config.baseUrlAuth,
+            ),
       ),
       Provider<AuthExternalLinkService>(
         create: (_) => AuthExternalLinkService(),
@@ -140,12 +145,14 @@ class DependencyInjection {
               externalLinkService,
               smsCodeService,
               previous,
-            ) => RemoteAuthRepository(
-              sessionService: sessionService,
-              connectivity: connectivity,
-              externalLinkService: externalLinkService,
-              smsCodeService: smsCodeService,
-            ),
+            ) =>
+                previous ??
+                RemoteAuthRepository(
+                  sessionService: sessionService,
+                  connectivity: connectivity,
+                  externalLinkService: externalLinkService,
+                  smsCodeService: smsCodeService,
+                ),
       ),
       ChangeNotifierProvider<AuthSessionController>(
         create: (context) => AuthSessionController(
@@ -174,27 +181,42 @@ class DependencyInjection {
         },
       ),
       ProxyProvider2<AuthSessionService, AuthSessionController, Http>(
-        update: (_, sessionService, sessionController, previous) => Http(
-          client: http.Client(),
-          baseUrl: Config.baseUrl,
-          userAgent: 'FileCast',
-          ip: '',
-          tokenProvider: sessionService.getValidAccessToken,
-          onUnauthorized: sessionService.refreshTokenIfNeeded,
-          onSessionExpired: sessionController.unauthenticated,
-        ),
+        update: (_, sessionService, sessionController, previous) =>
+            previous ??
+            Http(
+              client: http.Client(),
+              baseUrl: Config.baseUrl,
+              userAgent: 'FileCast',
+              ip: '',
+              tokenProvider: sessionService.getValidAccessToken,
+              onUnauthorized: sessionService.refreshTokenIfNeeded,
+              onSessionExpired: sessionController.unauthenticated,
+            ),
       ),
       ProxyProvider<Http, RequisitionService>(
-        update: (_, http, previous) => RequisitionService(http: http),
+        update: (_, http, previous) =>
+            previous ?? RequisitionService(http: http),
       ),
       ProxyProvider<Http, RequisitionDetailService>(
-        update: (_, http, previous) => RequisitionDetailService(http: http),
+        update: (_, http, previous) =>
+            previous ?? RequisitionDetailService(http: http),
       ),
-      ProxyProvider2<Http, EvidenceCryptoService, EvidenceKeyExchangeService>(
-        update: (_, http, crypto, previous) => EvidenceKeyExchangeService(
-          http: http,
-          crypto: crypto,
-        ),
+      ProxyProvider3<
+        AuthSessionController,
+        Http,
+        EvidenceCryptoService,
+        EvidenceKeyExchangeService
+      >(
+        update: (_, session, http, crypto, previous) {
+          final service =
+              previous ??
+              EvidenceKeyExchangeService(
+                http: http,
+                crypto: crypto,
+              );
+          service.updateSessionScope(session.user?.id?.toString());
+          return service;
+        },
       ),
       ProxyProvider5<
         RequisitionService,
@@ -248,6 +270,7 @@ class DependencyInjection {
         create: (_) {
           const service = RemoteDocumentPreviewService();
           unawaited(service.purgeOfficeViewerCache().catchError((Object _) {}));
+          unawaited(RemoteEvidencePreviewService.ensureStartupCleanup());
           return service;
         },
       ),
@@ -259,6 +282,7 @@ class DependencyInjection {
         EvidencePreviewService
       >(
         update: (_, http, crypto, documentPreview, keyExchange, previous) =>
+            previous ??
             RemoteEvidencePreviewService(
               http: http,
               crypto: crypto,
@@ -350,13 +374,16 @@ class DependencyInjection {
         },
       ),
       ProxyProvider<Http, RequisitionCreationService>(
-        update: (_, http, previous) => RequisitionCreationService(http: http),
+        update: (_, http, previous) =>
+            previous ?? RequisitionCreationService(http: http),
       ),
       ProxyProvider<RequisitionCreationService, RequisitionCreationRepository>(
-        update: (_, service, previous) => RequisitionCreationRepositoryImpl(
-          service: service,
-          enableFallbackFixtures: false,
-        ),
+        update: (_, service, previous) =>
+            previous ??
+            RequisitionCreationRepositoryImpl(
+              service: service,
+              enableFallbackFixtures: false,
+            ),
       ),
       Provider<AdbClient>(create: (_) => AdbClient()),
       Provider<EvidenceVideoThumbnailService>(

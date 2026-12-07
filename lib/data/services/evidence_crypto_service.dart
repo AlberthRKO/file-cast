@@ -52,6 +52,12 @@ class EvidenceCryptoService implements EvidenceDecryptionService {
 
   final Map<String, SecretKeyData> _requisitionKeys = <String, SecretKeyData>{};
 
+  /// Descarta claves descifradas en memoria al cambiar de cuenta o cerrar sesión.
+  void clearSessionMemory() {
+    _requisitionKeys.clear();
+    _activeAccountHash = null;
+  }
+
   Future<String> get encryptionDeviceId async {
     final storageKey = await _accountScopedStorageKey(_encryptionDeviceIdName);
     final existing = await _storage.read(storageKey);

@@ -9,6 +9,36 @@ import 'package:file_cast/domain/models/requisition_detail.dart';
 import 'package:file_cast/domain/services/evidence_preview_service.dart';
 
 class RemoteEvidencePreviewService implements EvidencePreviewService {
+  static Future<void>? _startupCleanup;
+
+  static Future<void> ensureStartupCleanup() =>
+      _startupCleanup ??= purgeStaleTemporaryFiles();
+
+  static final RegExp _temporaryPreviewName = RegExp(
+    r'^file-cast-preview-[A-Za-z0-9_-]+-[0-9]{10,}\.[A-Za-z0-9]{1,12}$',
+  );
+
+  /// Se ejecuta una vez al iniciar, antes de abrir nuevas vistas previas.
+  /// Solo retira archivos creados por este servicio en el directorio temporal.
+  static Future<void> purgeStaleTemporaryFiles() async {
+    try {
+      await for (final entity in Directory.systemTemp.list(
+        followLinks: false,
+      )) {
+        if (entity is! File) continue;
+        final name = entity.path.split(Platform.pathSeparator).last;
+        if (!_temporaryPreviewName.hasMatch(name)) continue;
+        try {
+          await entity.delete();
+        } on FileSystemException {
+          // Una limpieza posterior puede recuperar el archivo.
+        }
+      }
+    } on FileSystemException {
+      // La falta de acceso al temporal no debe impedir el arranque.
+    }
+  }
+
   RemoteEvidencePreviewService({
     required Http http,
     required EvidenceCryptoService crypto,
@@ -29,6 +59,7 @@ class RemoteEvidencePreviewService implements EvidencePreviewService {
     RequisitionEvidence evidence, {
     String? administrativeReason,
   }) async {
+    await ensureStartupCleanup();
     var path = evidence.localPath;
     if (path != null && !await File(path).exists()) path = null;
     var isTemporary = false;
@@ -201,56 +232,65 @@ class RemoteEvidencePreviewService implements EvidencePreviewService {
   ) async {
     final extension = _extensionFor(evidence);
     final file = File(_temporaryPathFor(evidence, extension: extension));
-    final headers = {
-      if (evidence.contentSessionToken != null &&
-          evidence.contentSessionToken!.isNotEmpty)
-        'x-session-token': evidence.contentSessionToken!,
-    };
-    if (evidence.byteLength > 0) {
-      await _http.downloadToFile(
+    try {
+      final headers = {
+        if (evidence.contentSessionToken != null &&
+            evidence.contentSessionToken!.isNotEmpty)
+          'x-session-token': evidence.contentSessionToken!,
+      };
+      if (evidence.byteLength > 0) {
+        await _http.downloadToFile(
+          url,
+          file.path,
+          expectedBytes: evidence.byteLength,
+          headers: headers,
+        );
+        return file.path;
+      }
+      final result = await _http.request<List<int>>(
         url,
-        file.path,
-        expectedBytes: evidence.byteLength,
         headers: headers,
+        isFileV2: true,
+        timeOut: const Duration(seconds: 60),
+        onSucces: (body) => body is List<int>
+            ? body
+            : throw StateError(
+                'La respuesta de la evidencia no es un archivo.',
+              ),
       );
+      final bytes = switch (result) {
+        Left(leftValue: final error) => throw StateError(
+          error.message ?? 'No se pudo descargar la evidencia.',
+        ),
+        Right(rightValue: final body) => body,
+        Either() => throw StateError(
+          'Respuesta inesperada al descargar la evidencia.',
+        ),
+      };
+      await file.writeAsBytes(bytes, flush: true);
+      final downloadedLength = await file.length();
+      if (evidence.byteLength > 0 && downloadedLength != evidence.byteLength) {
+        await _deleteTemporary(file.path);
+        throw StateError(
+          'La evidencia descargada está incompleta '
+          '(recibido: $downloadedLength, esperado: ${evidence.byteLength}).',
+        );
+      }
       return file.path;
-    }
-    final result = await _http.request<List<int>>(
-      url,
-      headers: headers,
-      isFileV2: true,
-      timeOut: const Duration(seconds: 60),
-      onSucces: (body) => body is List<int>
-          ? body
-          : throw StateError('La respuesta de la evidencia no es un archivo.'),
-    );
-    final bytes = switch (result) {
-      Left(leftValue: final error) => throw StateError(
-        error.message ?? 'No se pudo descargar la evidencia.',
-      ),
-      Right(rightValue: final body) => body,
-      Either() => throw StateError(
-        'Respuesta inesperada al descargar la evidencia.',
-      ),
-    };
-    await file.writeAsBytes(bytes, flush: true);
-    final downloadedLength = await file.length();
-    if (evidence.byteLength > 0 && downloadedLength != evidence.byteLength) {
+    } catch (_) {
       await _deleteTemporary(file.path);
-      throw StateError(
-        'La evidencia descargada está incompleta '
-        '(recibido: $downloadedLength, esperado: ${evidence.byteLength}).',
-      );
+      rethrow;
     }
-    return file.path;
   }
 
   String _temporaryPathFor(
     RequisitionEvidence evidence, {
     String? extension,
-  }) =>
-      '${Directory.systemTemp.path}/file-cast-preview-${evidence.id}-'
-      '${DateTime.now().microsecondsSinceEpoch}.${extension ?? _extensionFor(evidence)}';
+  }) {
+    final safeId = evidence.id.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
+    return '${Directory.systemTemp.path}/file-cast-preview-${safeId.isEmpty ? 'unknown' : safeId}-'
+        '${DateTime.now().microsecondsSinceEpoch}.${extension ?? _extensionFor(evidence)}';
+  }
 
   Future<void> _deleteTemporary(String path) async {
     try {
@@ -264,13 +304,19 @@ class RemoteEvidencePreviewService implements EvidencePreviewService {
     final name = evidence.name.trim();
     final dot = name.lastIndexOf('.');
     if (dot >= 0 && dot < name.length - 1) {
-      return name.substring(dot + 1).toLowerCase();
+      final extension = name.substring(dot + 1).toLowerCase();
+      if (RegExp(r'^[a-z0-9]{1,12}$').hasMatch(extension)) return extension;
     }
     final mime = evidence.mimeType ?? '';
     if (mime == 'application/pdf') return 'pdf';
-    if (mime.startsWith('image/')) return mime.substring(6);
-    if (mime.startsWith('video/')) return mime.substring(6);
-    if (mime.startsWith('audio/')) return mime.substring(6);
+    for (final prefix in const ['image/', 'video/', 'audio/']) {
+      if (mime.startsWith(prefix)) {
+        final extension = mime.substring(prefix.length).toLowerCase();
+        return RegExp(r'^[a-z0-9]{1,12}$').hasMatch(extension)
+            ? extension
+            : 'bin';
+      }
+    }
     return 'bin';
   }
 }

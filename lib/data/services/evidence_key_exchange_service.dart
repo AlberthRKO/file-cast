@@ -22,6 +22,19 @@ class EvidenceKeyExchangeService {
       <String, RequisitionKeyEnvelope>{};
   final Map<String, Future<RequisitionKeyEnvelope>> _keyRequests =
       <String, Future<RequisitionKeyEnvelope>>{};
+  String? _sessionActorId;
+  int _sessionEpoch = 0;
+
+  void updateSessionScope(String? actorId) {
+    if (_sessionActorId == actorId) return;
+    _sessionActorId = actorId;
+    _sessionEpoch++;
+    _registeredForRequisitions.clear();
+    _requisitionsWithoutPersistentKeyCache.clear();
+    _keysByRequisition.clear();
+    _keyRequests.clear();
+    _crypto.clearSessionMemory();
+  }
 
   Future<String> get deviceId => _crypto.encryptionDeviceId;
 
@@ -55,6 +68,7 @@ class EvidenceKeyExchangeService {
     String requisitionId, {
     String? administrativeReason,
   }) async {
+    final sessionEpoch = _sessionEpoch;
     final cacheKey = await _cacheKey(requisitionId);
     if (_registeredForRequisitions.contains(cacheKey)) return;
     final deviceId = await _crypto.encryptionDeviceId;
@@ -73,6 +87,9 @@ class EvidenceKeyExchangeService {
       onSucces: (body) => body,
     );
     _successBody(result, 'No se pudo registrar el dispositivo de cifrado.');
+    if (sessionEpoch != _sessionEpoch) {
+      throw StateError('La sesión cambió durante el registro del dispositivo.');
+    }
     _registeredForRequisitions.add(cacheKey);
   }
 
@@ -114,6 +131,7 @@ class EvidenceKeyExchangeService {
     required String cacheKey,
     String? administrativeReason,
   }) async {
+    final sessionEpoch = _sessionEpoch;
     await ensureRegistered(
       requisitionId,
       administrativeReason: administrativeReason,
@@ -144,6 +162,9 @@ class EvidenceKeyExchangeService {
         'La clave de requisa no corresponde al dispositivo actual.',
       );
     }
+    if (sessionEpoch != _sessionEpoch) {
+      throw StateError('La sesión cambió durante la consulta de la clave.');
+    }
     if (administrativeReason == null) {
       await _crypto.cacheRequisitionKey(
         requisitionId: requisitionId,
@@ -152,6 +173,12 @@ class EvidenceKeyExchangeService {
         wrappedKey: envelope.wrappedKey,
         persist: !_requisitionsWithoutPersistentKeyCache.contains(cacheKey),
       );
+      if (sessionEpoch != _sessionEpoch) {
+        _crypto.clearSessionMemory();
+        throw StateError(
+          'La sesión cambió durante la preparación de la clave.',
+        );
+      }
       if (!_requisitionsWithoutPersistentKeyCache.contains(cacheKey)) {
         _keysByRequisition[cacheKey] = envelope;
       }
