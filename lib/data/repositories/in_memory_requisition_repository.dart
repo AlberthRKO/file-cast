@@ -14,6 +14,8 @@ class InMemoryRequisitionRepository implements RequisitionRepository {
     String? search,
     RequisitionStatus? status,
     bool mineOnly = false,
+    DateTime? startAt,
+    DateTime? endBefore,
   }) async {
     final normalizedQuery = search?.trim().toLowerCase() ?? '';
     final filtered = _fixtures().where((item) {
@@ -24,7 +26,10 @@ class InMemoryRequisitionRepository implements RequisitionRepository {
           (item.subjectName?.toLowerCase().contains(normalizedQuery) ??
               false) ||
           item.caseName.toLowerCase().contains(normalizedQuery);
-      return matchesQuery && (status == null || item.status == status);
+      return matchesQuery &&
+          (status == null || item.status == status) &&
+          (startAt == null || !item.registeredAt.isBefore(startAt)) &&
+          (endBefore == null || item.registeredAt.isBefore(endBefore));
     }).toList();
 
     final safeLimit = math.max(1, limit);

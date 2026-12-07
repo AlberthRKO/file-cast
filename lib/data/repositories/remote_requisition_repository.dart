@@ -16,6 +16,8 @@ class RemoteRequisitionRepository implements RequisitionRepository {
     String? search,
     RequisitionStatus? status,
     bool mineOnly = false,
+    DateTime? startAt,
+    DateTime? endBefore,
   }) {
     return _service.list(
       page: page,
@@ -23,6 +25,8 @@ class RemoteRequisitionRepository implements RequisitionRepository {
       search: search,
       status: status,
       mineOnly: mineOnly,
+      startAt: startAt,
+      endBefore: endBefore,
     );
   }
 

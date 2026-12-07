@@ -190,7 +190,13 @@ class RemoteRequisitionDetailRepository implements RequisitionDetailRepository {
     }
 
     final uploadStatus = evidence.uploadStatus?.toUpperCase();
-    if (uploadStatus != 'PENDING_UPLOAD' && uploadStatus != 'ERROR') {
+    final canDeleteRemote =
+        evidence.isBackendRecord &&
+        (uploadStatus == 'PENDING_UPLOAD' || uploadStatus == 'AVAILABLE');
+    final canDeleteLocal =
+        !evidence.isBackendRecord &&
+        (uploadStatus == 'PENDING_UPLOAD' || uploadStatus == 'ERROR');
+    if (!canDeleteRemote && !canDeleteLocal) {
       throw StateError(
         'La evidencia ya está sincronizada o se está subiendo.',
       );
@@ -199,15 +205,45 @@ class RemoteRequisitionDetailRepository implements RequisitionDetailRepository {
     final database = _database;
     var deleted = false;
     if (evidence.isBackendRecord) {
-      await _detailService.deleteEvidence(
-        requisitionId: requisitionId,
-        evidenceId: evidence.id,
-      );
-      if (database != null) {
-        await database.deletePendingEvidence(
+      try {
+        await _detailService.deleteEvidence(
           requisitionId: requisitionId,
           evidenceId: evidence.id,
         );
+      } catch (error) {
+        // Si se perdió la respuesta, confirmar el estado antes de repetir DELETE.
+        late final RequisitionDetail refreshed;
+        try {
+          refreshed = await _detailService.getDetail(requisitionId);
+        } on Object {
+          Error.throwWithStackTrace(error, StackTrace.current);
+        }
+        if (refreshed.evidence.any((item) => item.id == evidence.id)) {
+          Error.throwWithStackTrace(error, StackTrace.current);
+        }
+      }
+      if (database != null) {
+        try {
+          if (uploadStatus == 'AVAILABLE') {
+            await database.deleteSynchronizedEvidence(
+              requisitionId: requisitionId,
+              evidenceId: evidence.id,
+            );
+          } else {
+            await database.deletePendingEvidence(
+              requisitionId: requisitionId,
+              evidenceId: evidence.id,
+            );
+          }
+          await database.removeRequisitionCache(requisitionId);
+        } on Object {
+          // El borrado remoto ya fue confirmado. El detalle remoto prevalece.
+          try {
+            await database.removeRequisitionCache(requisitionId);
+          } on Object {
+            // El próximo refresco remoto reconstruirá el snapshot.
+          }
+        }
       }
       deleted = true;
       _deletedEvidenceIds

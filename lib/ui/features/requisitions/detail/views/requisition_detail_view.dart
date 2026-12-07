@@ -907,7 +907,7 @@ class _RequisitionDetailViewState extends State<RequisitionDetailView> {
     await showAppSuccessBottomSheet(
       context,
       evidence.isBackendRecord
-          ? 'La evidencia pendiente fue eliminada del servidor y del dispositivo.'
+          ? 'La evidencia fue eliminada del servidor y de la copia local.'
           : 'La evidencia pendiente fue eliminada del dispositivo.',
     );
   }
@@ -4039,7 +4039,7 @@ class _ConfirmEvidenceDeleteSheet extends StatelessWidget {
               const SizedBox(height: AppSpace.s),
               Text(
                 evidence.isBackendRecord
-                    ? 'Se eliminará “${evidence.name}” del servidor y del dispositivo. Esta acción solo aplica a evidencias pendientes de sincronización.'
+                    ? 'Se eliminará lógicamente “${evidence.name}” del servidor y se retirará su copia local. Esta acción no se puede deshacer.'
                     : 'Se eliminará “${evidence.name}” del dispositivo. Esta acción solo aplica a evidencias pendientes de sincronización.',
               ),
               const SizedBox(height: AppSpace.l),

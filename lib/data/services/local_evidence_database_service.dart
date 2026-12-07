@@ -1428,6 +1428,44 @@ class LocalEvidenceDatabaseService {
     });
   }
 
+  /// Retira la copia cifrada local después de confirmar el borrado remoto.
+  Future<void> deleteSynchronizedEvidence({
+    required String requisitionId,
+    required String evidenceId,
+  }) async {
+    final accountId = await _requiredAccountId();
+    final documentsPath = Platform.isIOS ? await getDatabasesPath() : null;
+    await withSyncLock(() async {
+      final db = await database;
+      final rows = await db.query(
+        'evidencias_locales',
+        where: 'account_id = ? AND id = ? AND requisa_id = ?',
+        whereArgs: [accountId, evidenceId, requisitionId],
+        limit: 1,
+      );
+      if (rows.isEmpty) return;
+      final record = _recordFromRow(rows.single, documentsPath);
+      if (record.state.toUpperCase() != 'SINCRONIZADA' &&
+          (record.msFileId?.trim().isNotEmpty ?? false) == false) {
+        return;
+      }
+      await db.transaction((txn) async {
+        await txn.delete(
+          'outbox_evidencias',
+          where: 'evidencia_id = ?',
+          whereArgs: [evidenceId],
+        );
+        await txn.delete(
+          'evidencias_locales',
+          where: 'account_id = ? AND id = ? AND requisa_id = ?',
+          whereArgs: [accountId, evidenceId, requisitionId],
+        );
+      });
+      final file = File(record.encryptedPath);
+      if (await file.exists()) await file.delete();
+    });
+  }
+
   Future<void> close() async {
     await _database?.close();
     _database = null;

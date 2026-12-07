@@ -71,6 +71,8 @@ class OfflineFirstRequisitionRepository implements RequisitionRepository {
     String? search,
     RequisitionStatus? status,
     bool mineOnly = false,
+    DateTime? startAt,
+    DateTime? endBefore,
   }) async {
     await _refreshConnectivityIfUnknown();
     if (_worksOffline) {
@@ -84,6 +86,8 @@ class OfflineFirstRequisitionRepository implements RequisitionRepository {
         limit: limit,
         search: search,
         status: status,
+        startAt: startAt,
+        endBefore: endBefore,
       );
     }
     try {
@@ -94,6 +98,8 @@ class OfflineFirstRequisitionRepository implements RequisitionRepository {
         search: search,
         status: status,
         mineOnly: mineOnly,
+        startAt: startAt,
+        endBefore: endBefore,
       );
       if (_globalReadScope) {
         if (_allowParticipatedOffline) {
@@ -153,6 +159,8 @@ class OfflineFirstRequisitionRepository implements RequisitionRepository {
         limit: limit,
         search: search,
         status: status,
+        startAt: startAt,
+        endBefore: endBefore,
         remoteError: remoteError,
       );
     }
@@ -339,6 +347,8 @@ class OfflineFirstRequisitionRepository implements RequisitionRepository {
     required int limit,
     String? search,
     RequisitionStatus? status,
+    DateTime? startAt,
+    DateTime? endBefore,
     Object? remoteError,
   }) async {
     final deniedIds = await _local.deniedRequisitionIds();
@@ -359,6 +369,8 @@ class OfflineFirstRequisitionRepository implements RequisitionRepository {
       limit: limit,
       search: search,
       status: status,
+      startAt: startAt,
+      endBefore: endBefore,
     );
   }
 
@@ -378,6 +390,8 @@ class OfflineFirstRequisitionRepository implements RequisitionRepository {
     required int limit,
     String? search,
     RequisitionStatus? status,
+    DateTime? startAt,
+    DateTime? endBefore,
   }) {
     final normalizedSearch = search?.trim().toLowerCase() ?? '';
     final filtered = cached
@@ -389,7 +403,10 @@ class OfflineFirstRequisitionRepository implements RequisitionRepository {
               (record.cud?.toLowerCase().contains(normalizedSearch) ?? false) ||
               (record.subjectName?.toLowerCase().contains(normalizedSearch) ??
                   false);
-          return matchesStatus && matchesSearch;
+          return matchesStatus &&
+              matchesSearch &&
+              (startAt == null || !record.registeredAt.isBefore(startAt)) &&
+              (endBefore == null || record.registeredAt.isBefore(endBefore));
         })
         .toList(growable: false);
     final safeLimit = math.max(1, limit);

@@ -144,6 +144,8 @@ class RequisitionListViewModel extends ChangeNotifier {
         search: _state.query,
         status: _state.statusFilter,
         mineOnly: mineOnly,
+        startAt: _state.startDate,
+        endBefore: _endBefore,
       );
       if (mineOnly != _mineOnly) return;
       final merged = _mergeUnique(_state.items, page.items);
@@ -234,6 +236,8 @@ class RequisitionListViewModel extends ChangeNotifier {
         search: _state.query,
         status: _state.statusFilter,
         mineOnly: mineOnly,
+        startAt: _state.startDate,
+        endBefore: _endBefore,
       );
       if (requestId != _requestSequence || mineOnly != _mineOnly) return;
 
@@ -293,6 +297,11 @@ class RequisitionListViewModel extends ChangeNotifier {
           : RequisitionListPhase.content,
     );
     notifyListeners();
+  }
+
+  DateTime? get _endBefore {
+    final end = _state.endDate;
+    return end == null ? null : DateTime(end.year, end.month, end.day + 1);
   }
 
   List<Requisition> _filterByDate(Iterable<Requisition> items) {

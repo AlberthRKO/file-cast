@@ -16,6 +16,7 @@ class RequisitionDetailService {
 
   final Http _http;
   final Random _random = Random.secure();
+  final Map<String, String> _pendingDeleteKeys = {};
 
   // Una acción nueva obtiene una clave nueva; Http conserva la misma clave
   // si reintenta esta solicitud tras renovar el token.
@@ -70,10 +71,9 @@ class RequisitionDetailService {
       '/api/v1/requisitions/$requisitionId/evidences/$evidenceId',
       method: HttpMethod.delete,
       headers: {
-        'Idempotency-Key': _idempotencyKey(
-          'delete-evidence',
-          requisitionId,
-          evidenceId,
+        'Idempotency-Key': _pendingDeleteKeys.putIfAbsent(
+          '$requisitionId:$evidenceId',
+          () => _idempotencyKey('delete-evidence', requisitionId, evidenceId),
         ),
       },
       onSucces: (_) {},
@@ -85,6 +85,7 @@ class RequisitionDetailService {
           error.message ?? 'No se pudo eliminar la evidencia del servidor.',
         );
       case Right():
+        _pendingDeleteKeys.remove('$requisitionId:$evidenceId');
         return;
       case Either():
         throw StateError(

@@ -260,10 +260,18 @@ class RequisitionDetailViewModel extends ChangeNotifier {
         !canModifyRequisition) {
       return false;
     }
+    final requisitionStatus = _detail?.requisition.status;
+    if (requisitionStatus != RequisitionStatus.draft &&
+        requisitionStatus != RequisitionStatus.inProgress) {
+      return false;
+    }
     if (_uploadingEvidenceId == evidence.id) return false;
     final status = evidence.uploadStatus?.toUpperCase();
-    if (status != 'PENDING_UPLOAD' && status != 'ERROR') return false;
-    if (evidence.isBackendRecord && status != 'PENDING_UPLOAD') return false;
+    if (evidence.isBackendRecord) {
+      if (status != 'PENDING_UPLOAD' && status != 'AVAILABLE') return false;
+    } else if (status != 'PENDING_UPLOAD' && status != 'ERROR') {
+      return false;
+    }
     if (isWorkingOffline && evidence.isBackendRecord) return false;
     // Una fila local cuyo FCE desapareció también debe poder retirarse; la
     // eliminación del repositorio tolera que el archivo ya no exista.
@@ -885,7 +893,7 @@ class RequisitionDetailViewModel extends ChangeNotifier {
       if (isWorkingOffline && evidence.isBackendRecord) {
         return 'Esta evidencia del servidor no puede eliminarse sin conexión.';
       }
-      return 'La evidencia ya está sincronizada o no se puede eliminar.';
+      return 'La evidencia no se puede eliminar en su estado actual.';
     }
     if (_deletingEvidenceId != null) return 'Ya hay una eliminación en curso.';
 
@@ -905,7 +913,7 @@ class RequisitionDetailViewModel extends ChangeNotifier {
     } catch (error) {
       final message = _messageFromError(
         error,
-        fallback: 'No se pudo eliminar la evidencia pendiente.',
+        fallback: 'No se pudo eliminar la evidencia.',
       );
       _errorMessage = message;
       return message;
@@ -1256,6 +1264,17 @@ class RequisitionDetailViewModel extends ChangeNotifier {
       }
       return null;
     } catch (error) {
+      try {
+        final refreshed = await _repository.refreshDetail(requisitionId);
+        if (!_disposed &&
+            refreshed.requisition.status == RequisitionStatus.finalized) {
+          _detail = refreshed;
+          _phase = RequisitionDetailPhase.content;
+          return null;
+        }
+      } on Object {
+        // Se conserva la clave de idempotencia para el siguiente intento.
+      }
       final message = _messageFromError(
         error,
         fallback: 'No se pudo finalizar la requisa.',
@@ -1389,6 +1408,7 @@ class RequisitionDetailViewModel extends ChangeNotifier {
   }
 
   void updateParticipantQuery(String value) {
+    _participantSearchToken++;
     _participantQuery = value;
     _participantCandidate = null;
     _participantSearchPhase = ParticipantSearchPhase.initial;
@@ -1449,6 +1469,9 @@ class RequisitionDetailViewModel extends ChangeNotifier {
     if (candidate == null) {
       return 'Busca un usuario por CI antes de agregarlo.';
     }
+    if (candidate.ci.trim() != _participantQuery.trim()) {
+      return 'El CI cambió. Busca nuevamente al usuario antes de agregarlo.';
+    }
     if (isParticipantAlreadyAdded(candidate)) {
       return 'Este usuario ya tiene acceso a la requisa.';
     }
@@ -1477,6 +1500,23 @@ class RequisitionDetailViewModel extends ChangeNotifier {
       _participantSearchPhase = ParticipantSearchPhase.initial;
       return null;
     } catch (error) {
+      try {
+        final refreshed = await _repository.refreshDetail(requisitionId);
+        if (!_disposed &&
+            refreshed.participants.any(
+              (participant) =>
+                  participant.actorId == candidate.id.toString() &&
+                  participant.role.toUpperCase() == role.apiValue,
+            )) {
+          _detail = refreshed;
+          _participantQuery = '';
+          _participantCandidate = null;
+          _participantSearchPhase = ParticipantSearchPhase.initial;
+          return null;
+        }
+      } on Object {
+        // El siguiente intento conserva su Idempotency-Key.
+      }
       final message = _messageFromError(
         error,
         fallback: 'No se pudo agregar al fiscal investigador.',

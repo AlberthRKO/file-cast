@@ -16,6 +16,8 @@ abstract interface class RequisitionRepository {
     String? search,
     RequisitionStatus? status,
     bool mineOnly = false,
+    DateTime? startAt,
+    DateTime? endBefore,
   });
 
   Future<String> createAcquisitionSession({

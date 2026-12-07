@@ -35,6 +35,8 @@ class CreateRequisitionViewModel extends ChangeNotifier {
 
   void setMode(RequisitionRegistrationMode mode) {
     if (_state.mode == mode) return;
+    _caseSearchToken++;
+    _personSearchToken++;
     _emit(
       _state.copyWith(
         mode: mode,
@@ -98,6 +100,7 @@ class CreateRequisitionViewModel extends ChangeNotifier {
   }
 
   void updatePersonQuery(String value) {
+    _personSearchToken++;
     _emit(
       _state.copyWith(
         personQuery: value,

@@ -13,6 +13,16 @@ class RequisitionService {
 
   final Http _http;
   final Random _random = Random.secure();
+  final Map<String, String> _pendingOperationKeys = {};
+
+  String _retryKey(String operation, String identity) =>
+      _pendingOperationKeys.putIfAbsent(
+        '$operation:$identity',
+        () => _idempotencyKey(operation, identity),
+      );
+
+  void _completeOperation(String operation, String identity) =>
+      _pendingOperationKeys.remove('$operation:$identity');
 
   Future<RequisitionPage> list({
     required int page,
@@ -20,6 +30,8 @@ class RequisitionService {
     String? search,
     RequisitionStatus? status,
     bool mineOnly = false,
+    DateTime? startAt,
+    DateTime? endBefore,
   }) async {
     final result = await _http.request<RequisitionPage>(
       '/api/v1/requisitions',
@@ -29,6 +41,8 @@ class RequisitionService {
         if (search != null && search.trim().isNotEmpty) 'search': search.trim(),
         if (status != null) 'status': _statusValue(status),
         if (mineOnly) 'mine': 'true',
+        if (startAt != null) 'startAt': startAt.toUtc().toIso8601String(),
+        if (endBefore != null) 'endBefore': endBefore.toUtc().toIso8601String(),
       },
       onSucces: _parsePage,
     );
@@ -51,7 +65,7 @@ class RequisitionService {
       '/api/v1/requisitions/$requisitionId/finalize',
       method: HttpMethod.post,
       headers: {
-        'Idempotency-Key': _idempotencyKey('finalize', requisitionId),
+        'Idempotency-Key': _retryKey('finalize', requisitionId),
       },
       onSucces: (_) {},
     );
@@ -62,6 +76,7 @@ class RequisitionService {
           error.message ?? 'No se pudo finalizar la requisa.',
         );
       case Right():
+        _completeOperation('finalize', requisitionId);
         return;
       case Either():
         throw StateError('Respuesta inesperada al finalizar la requisa.');
@@ -143,7 +158,10 @@ class RequisitionService {
       '/api/v1/requisitions/$requisitionId/accesses',
       method: HttpMethod.post,
       headers: {
-        'Idempotency-Key': _idempotencyKey('add-participant', requisitionId),
+        'Idempotency-Key': _retryKey(
+          'add-participant',
+          '$requisitionId:${ci.trim()}:${role.apiValue}',
+        ),
       },
       body: {'ci': ci.trim(), 'role': role.apiValue},
       onSucces: (_) {},
@@ -155,6 +173,10 @@ class RequisitionService {
           error.message ?? 'No se pudo agregar al fiscal investigador.',
         );
       case Right():
+        _completeOperation(
+          'add-participant',
+          '$requisitionId:${ci.trim()}:${role.apiValue}',
+        );
         return;
       case Either():
         throw StateError(
@@ -226,7 +248,7 @@ class RequisitionService {
       '/api/v1/requisitions/$requisitionId',
       method: HttpMethod.delete,
       headers: {
-        'Idempotency-Key': _idempotencyKey('delete-requisition', requisitionId),
+        'Idempotency-Key': _retryKey('delete-requisition', requisitionId),
       },
       onSucces: (_) {},
     );
@@ -234,6 +256,7 @@ class RequisitionService {
       case Left(leftValue: final error):
         throw StateError(error.message ?? 'No se pudo eliminar la requisa.');
       case Right():
+        _completeOperation('delete-requisition', requisitionId);
         return;
       case Either():
         throw StateError('Respuesta inesperada al eliminar la requisa.');
