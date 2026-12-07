@@ -1091,6 +1091,7 @@ class RequisitionDetailViewModel extends ChangeNotifier {
         return _previewService.prepare(
           evidenceForPreview,
           administrativeReason: normalizedAdministrativeReason,
+          onProgress: onProgress,
         );
       }
       if (isWorkingOffline) {
@@ -1188,6 +1189,7 @@ class RequisitionDetailViewModel extends ChangeNotifier {
     return _previewService.prepare(
       evidenceForPreview,
       administrativeReason: normalizedAdministrativeReason,
+      onProgress: onProgress,
     );
   }
 

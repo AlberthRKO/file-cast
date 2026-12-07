@@ -6,6 +6,7 @@ import 'package:file_cast/data/services/evidence_crypto_service.dart';
 import 'package:file_cast/data/services/evidence_key_exchange_service.dart';
 import 'package:file_cast/data/services/remote_document_preview_service.dart';
 import 'package:file_cast/domain/models/requisition_detail.dart';
+import 'package:file_cast/domain/models/evidence_offline_sync.dart';
 import 'package:file_cast/domain/services/evidence_preview_service.dart';
 
 class RemoteEvidencePreviewService implements EvidencePreviewService {
@@ -58,6 +59,8 @@ class RemoteEvidencePreviewService implements EvidencePreviewService {
   Future<PreparedEvidencePreview> prepare(
     RequisitionEvidence evidence, {
     String? administrativeReason,
+    void Function(EvidenceOfflineSyncStage stage, double? downloadFraction)?
+    onProgress,
   }) async {
     await ensureStartupCleanup();
     var path = evidence.localPath;
@@ -125,7 +128,16 @@ class RemoteEvidencePreviewService implements EvidencePreviewService {
       if (url == null || url.isEmpty) {
         throw StateError('La evidencia todavía no tiene contenido disponible.');
       }
-      final encryptedPath = await _downloadToTemporaryFile(evidence, url);
+      onProgress?.call(EvidenceOfflineSyncStage.downloading, null);
+      final encryptedPath = await _downloadToTemporaryFile(
+        evidence,
+        url,
+        onProgress: (fraction) =>
+            onProgress?.call(EvidenceOfflineSyncStage.downloading, fraction),
+      );
+      if (evidence.encrypted) {
+        onProgress?.call(EvidenceOfflineSyncStage.securing, null);
+      }
       if (evidence.encrypted) {
         if (resolvedWrappedKey == null || resolvedWrappedKey.isEmpty) {
           final requisitionId = evidence.requisitionId;
@@ -166,6 +178,7 @@ class RemoteEvidencePreviewService implements EvidencePreviewService {
     }
 
     try {
+      onProgress?.call(EvidenceOfflineSyncStage.preparing, null);
       String? documentText;
       final extension = evidence.name.toLowerCase().split('.').last;
       if (evidence.type == RequisitionEvidenceType.document ||
@@ -228,8 +241,9 @@ class RemoteEvidencePreviewService implements EvidencePreviewService {
 
   Future<String> _downloadToTemporaryFile(
     RequisitionEvidence evidence,
-    String url,
-  ) async {
+    String url, {
+    void Function(double fraction)? onProgress,
+  }) async {
     final extension = _extensionFor(evidence);
     final file = File(_temporaryPathFor(evidence, extension: extension));
     try {
@@ -244,6 +258,8 @@ class RemoteEvidencePreviewService implements EvidencePreviewService {
           file.path,
           expectedBytes: evidence.byteLength,
           headers: headers,
+          onProgress: (received, total) =>
+              onProgress?.call((received / total).clamp(0.0, 1.0).toDouble()),
         );
         return file.path;
       }

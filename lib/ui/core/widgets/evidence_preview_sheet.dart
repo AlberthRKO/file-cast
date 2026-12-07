@@ -391,11 +391,7 @@ class _PreviewLoading extends StatelessWidget {
     child: Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        CircularProgressIndicator(
-          value: stage == EvidenceOfflineSyncStage.downloading
-              ? downloadFraction
-              : null,
-        ),
+        const CircularProgressIndicator(),
         const SizedBox(height: AppSpace.m),
         Text(switch (stage) {
           EvidenceOfflineSyncStage.downloading => 'Descargando evidencia…',
@@ -405,10 +401,22 @@ class _PreviewLoading extends StatelessWidget {
           EvidenceOfflineSyncStage.completed ||
           EvidenceOfflineSyncStage.error => 'Preparando vista previa segura…',
         }),
-        if (stage == EvidenceOfflineSyncStage.downloading &&
-            downloadFraction != null) ...[
-          const SizedBox(height: AppSpace.xs),
-          Text('${(downloadFraction! * 100).round()} %'),
+        if (stage == EvidenceOfflineSyncStage.downloading) ...[
+          const SizedBox(height: AppSpace.m),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 240),
+            child: LinearProgressIndicator(
+              value: downloadFraction != null && downloadFraction! > 0
+                  ? downloadFraction
+                  : null,
+            ),
+          ),
+          const SizedBox(height: AppSpace.s),
+          Text(
+            downloadFraction != null && downloadFraction! > 0
+                ? '${(downloadFraction! * 100).round()} %'
+                : 'Esperando datos del servidor…',
+          ),
         ],
       ],
     ),
