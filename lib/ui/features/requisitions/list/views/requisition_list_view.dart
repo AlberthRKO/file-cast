@@ -26,6 +26,7 @@ import 'package:file_cast/ui/features/requisitions/list/widgets/requisition_list
 import 'package:file_cast/ui/features/requisitions/list/widgets/requisition_location_viewer.dart';
 import 'package:file_cast/ui/features/requisitions/list/widgets/requisition_table.dart';
 import 'package:file_cast/ui/features/settings/widgets/settings_actions_sheet.dart';
+import 'package:file_cast/ui/features/storage/views/evidence_storage_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:go_router/go_router.dart';
@@ -98,11 +99,27 @@ class _RequisitionListConnector extends StatelessWidget {
       builder: (sheetContext) => SettingsActionsSheet(
         themeController: themeController,
         onClose: () => Navigator.of(sheetContext).pop(),
+        onOpenStorage: () {
+          Navigator.of(sheetContext).pop();
+          unawaited(_openStorage(context));
+        },
         onLogout: () => _confirmAndLogout(
           context,
           authSessionController: authSessionController,
         ),
       ),
+    );
+  }
+
+  Future<void> _openStorage(BuildContext context) async {
+    await Future<void>.delayed(Duration.zero);
+    if (!context.mounted) return;
+    await showAppModalBottomSheet<void>(
+      context: context,
+      useSafeArea: true,
+      enableDrag: false,
+      maxWidth: AppSize.formMaxWidth,
+      builder: (_) => const EvidenceStorageSheet(),
     );
   }
 

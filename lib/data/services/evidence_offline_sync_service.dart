@@ -4,12 +4,14 @@ import 'dart:io';
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:file_cast/core/network/http.dart';
 import 'package:file_cast/core/notifications/local_notification_service.dart';
+import 'package:file_cast/data/services/device_storage_service.dart';
 import 'package:file_cast/data/services/evidence_background_sync_service.dart';
 import 'package:file_cast/data/services/evidence_crypto_service.dart';
 import 'package:file_cast/data/services/evidence_key_exchange_service.dart';
 import 'package:file_cast/data/services/local_evidence_database_service.dart';
 import 'package:file_cast/domain/models/evidence_offline_sync.dart';
 import 'package:file_cast/domain/models/requisition_detail.dart';
+import 'package:file_cast/domain/repositories/evidence_storage_repository.dart';
 
 /// Recupera los FCE disponibles en el servidor y reconstruye la copia local.
 ///
@@ -21,12 +23,16 @@ class EvidenceOfflineSyncService {
     required LocalEvidenceDatabaseService database,
     required EvidenceCryptoService crypto,
     required EvidenceKeyExchangeService keyExchange,
+    required EvidenceStorageRepository storageRepository,
+    DeviceStorageService storage = const DeviceStorageService(),
     LocalNotificationService? notifications,
     EvidenceBackgroundSyncService? backgroundScheduler,
   }) : _http = http,
        _database = database,
        _crypto = crypto,
        _keyExchange = keyExchange,
+       _storageRepository = storageRepository,
+       _storage = storage,
        _notifications = notifications,
        _backgroundScheduler = backgroundScheduler;
 
@@ -34,6 +40,8 @@ class EvidenceOfflineSyncService {
   final LocalEvidenceDatabaseService _database;
   final EvidenceCryptoService _crypto;
   final EvidenceKeyExchangeService _keyExchange;
+  final EvidenceStorageRepository _storageRepository;
+  final DeviceStorageService _storage;
   final LocalNotificationService? _notifications;
   final EvidenceBackgroundSyncService? _backgroundScheduler;
   final StreamController<EvidenceOfflineSyncProgress> _progressController =
@@ -142,13 +150,13 @@ class EvidenceOfflineSyncService {
       final result = await operation;
       final shouldSchedule =
           scheduleBackgroundOnFailure && _hasRetryableFailures(result);
-      final scheduled = shouldSchedule
-          ? await _scheduleBackgroundSync(
-              requisitionId,
-              scope: scope,
-              evidenceIds: requestedEvidenceIds,
-            )
-          : false;
+      final scheduled =
+          shouldSchedule &&
+          await _scheduleBackgroundSync(
+            requisitionId,
+            scope: scope,
+            evidenceIds: requestedEvidenceIds,
+          );
       return EvidenceOfflineSyncResult(
         total: result.total,
         completed: result.completed,
@@ -156,15 +164,17 @@ class EvidenceOfflineSyncService {
         failed: result.failed,
         errors: result.errors,
         backgroundRetryScheduled: scheduled,
+        quotaExceeded: result.quotaExceeded,
       );
     } catch (error) {
-      final scheduled = scheduleBackgroundOnFailure
-          ? await _scheduleBackgroundSync(
-              requisitionId,
-              scope: scope,
-              evidenceIds: requestedEvidenceIds,
-            )
-          : false;
+      final scheduled =
+          (scheduleBackgroundOnFailure &&
+              error is! InsufficientEvidenceStorageException) &&
+          await _scheduleBackgroundSync(
+            requisitionId,
+            scope: scope,
+            evidenceIds: requestedEvidenceIds,
+          );
       if (scheduled) {
         throw StateError(
           '${_safeMessage(error)} La descarga continuará en segundo plano.',
@@ -252,7 +262,11 @@ class EvidenceOfflineSyncService {
     return result.errors.any((error) {
       final normalized = error.toLowerCase();
       return !normalized.contains('no encontrado en la nas tras migr') &&
-          !normalized.contains('no encontrado en la nas');
+          !normalized.contains('no encontrado en la nas') &&
+          !normalized.contains('espacio suficiente') &&
+          !normalized.contains('cuota automática offline') &&
+          !normalized.contains('recuperación local pendiente') &&
+          !normalized.contains('medir el almacenamiento');
     });
   }
 
@@ -271,6 +285,7 @@ class EvidenceOfflineSyncService {
     var completed = 0;
     var skipped = 0;
     var failed = 0;
+    var quotaLimited = false;
     final errors = <String>[];
 
     _emit(
@@ -306,11 +321,14 @@ class EvidenceOfflineSyncService {
         if (await _isUsableLocalCopy(persisted, item)) {
           skipped += 1;
         } else {
+          if (scope == EvidenceOfflineSyncScope.selectedEvidence) {
+            await _requireAutomaticPreviewQuota(item);
+          }
           var lastPercent = -1;
           await _recoverEvidence(item, (stage, received, totalBytes) {
             final percent = totalBytes == null || totalBytes <= 0
                 ? -1
-                : ((received ?? 0) * 100 ~/ totalBytes).clamp(0, 100).toInt();
+                : ((received ?? 0) * 100 ~/ totalBytes).clamp(0, 100);
             if (stage == EvidenceOfflineSyncStage.downloading &&
                 percent == lastPercent) {
               return;
@@ -332,10 +350,20 @@ class EvidenceOfflineSyncService {
               showSystemProgress: false,
             );
           });
+          try {
+            await _storageRepository.cacheDownloadedReceiptAfterKeyVerification(
+              requisitionId: requisitionId,
+              evidenceId: item.id,
+            );
+          } on Object {
+            // La copia descargada sigue siendo válida aunque no pueda
+            // conservarse su comprobante para una futura limpieza offline.
+          }
           completed += 1;
         }
       } catch (error) {
         failed += 1;
+        if (error is AutomaticOfflineQuotaException) quotaLimited = true;
         errors.add('${item.name}: ${_safeMessage(error)}');
       }
       // Publica el resultado de cada archivo. Cuando se guardó una copia nueva,
@@ -375,14 +403,44 @@ class EvidenceOfflineSyncService {
       skipped: skipped,
       failed: failed,
       errors: List.unmodifiable(errors),
+      quotaExceeded: quotaLimited,
     );
+  }
+
+  Future<void> _requireAutomaticPreviewQuota(
+    RequisitionEvidence evidence,
+  ) async {
+    if (!Platform.isAndroid && !Platform.isIOS) return;
+    final total = (await _storage.capacity()).totalBytes;
+    final quota = (total ~/ 5).clamp(
+      2 * 1024 * 1024 * 1024,
+      20 * 1024 * 1024 * 1024,
+    );
+    final records = await _database.allEvidence();
+    var used = 0;
+    for (final record in records) {
+      if (record.state != 'SINCRONIZADA' ||
+          record.copyOrigin != 'REMOTE_DOWNLOAD' ||
+          record.localCopyState == 'REMOTE_ONLY') {
+        continue;
+      }
+      final file = File(record.encryptedPath);
+      if (await file.exists()) used += await file.length();
+    }
+    if (used + evidence.byteLength > quota) {
+      throw const AutomaticOfflineQuotaException();
+    }
   }
 
   Future<bool> _isUsableLocalCopy(
     LocalEvidenceRecord? local,
     RequisitionEvidence remote,
   ) async {
-    if (local == null || local.state != 'SINCRONIZADA') return false;
+    if (local == null ||
+        local.state != 'SINCRONIZADA' ||
+        local.localCopyState == 'REMOTE_ONLY') {
+      return false;
+    }
     if (local.ciphertextByteLength != remote.byteLength ||
         (remote.sha256 != null &&
             local.ciphertextSha256.toLowerCase() !=
@@ -430,11 +488,20 @@ class EvidenceOfflineSyncService {
       requisitionKeyVersion: remoteEnvelope.requisitionKeyVersion,
     );
     final targetPath = await _database.persistentEncryptedPath(evidence.id);
+    final copyBeforeDownload = await _database.evidenceRecord(
+      requisitionId: evidence.requisitionId!,
+      evidenceId: evidence.id,
+    );
     final temporaryPath = '$targetPath.part';
     final temporaryFile = File(temporaryPath);
     final targetFile = File(targetPath);
-    var targetInstalled = false;
+    final backupFile = File('$targetPath.backup');
+    EvidenceStorageReservation? reservation;
     try {
+      reservation = await _storage.reserveAdditionalBytes(
+        evidence.byteLength,
+        evidenceId: evidence.id,
+      );
       onProgress(EvidenceOfflineSyncStage.downloading, 0, evidence.byteLength);
       await _http.downloadToFile(
         url,
@@ -456,62 +523,97 @@ class EvidenceOfflineSyncService {
           ciphertextSha256 != evidence.sha256!.toLowerCase()) {
         throw StateError('El hash de la evidencia descargada no coincide.');
       }
-      if (await targetFile.exists()) await targetFile.delete();
-      await temporaryFile.rename(targetPath);
-      targetInstalled = true;
-
       // Verifica el contenedor completo antes de marcarlo como disponible.
-      // Esto autentica cada bloque FCE y valida el hash/tamaño del contenido
+      // Esto autentica cada bloque FCE y valida el hash del contenido
       // plano sin conservar una copia descifrada permanente.
-      final verificationPath = await _crypto.decryptToTemporaryFile(
+      await _crypto.verifyEncryptedFile(
         evidenceId: evidence.id,
-        encryptedPath: targetPath,
+        encryptedPath: temporaryPath,
         wrappedKey: localWrappedKey,
-        expectedPlaintextSha256: evidence.plaintextSha256,
-        expectedPlaintextByteLength: evidence.plaintextByteLength,
+        expectedPlaintextSha256: evidence.plaintextSha256 ?? '',
       );
-      await _crypto.deletePlaintext(verificationPath);
-
-      await _database.saveRecoveredEvidence(
-        LocalEvidenceRecord(
-          id: evidence.id,
+      await _database.withSyncLock(() async {
+        final current = await _database.evidenceRecord(
           requisitionId: evidence.requisitionId!,
-          sessionId: evidence.sessionId ?? '',
-          originalName: evidence.name,
-          displayName: evidence.displayName,
-          mimeType: evidence.mimeType ?? 'application/octet-stream',
-          type: _backendKind(evidence.type),
-          acquisitionMethod: evidence.acquisitionMethod ?? 'IMPORTED_FILE',
-          encryptedPath: targetPath,
-          plaintextByteLength: evidence.plaintextByteLength!,
-          ciphertextByteLength: evidence.byteLength,
-          plaintextSha256: evidence.plaintextSha256!,
-          ciphertextSha256: ciphertextSha256,
-          encryptionAlgorithm:
-              evidence.encryptionAlgorithm ??
-              EvidenceCryptoService.algorithmName,
-          encryptionVersion:
-              evidence.encryptionVersion ?? EvidenceCryptoService.formatVersion,
-          aadHash: _crypto.aadHashForEvidence(evidence.id),
-          wrappedKey: localWrappedKey,
-          keyVersion: EvidenceCryptoService.formatVersion,
-          state: 'SINCRONIZADA',
-          clientOperationId: 'offline-${evidence.id}',
-          createdAt: evidence.createdAt,
-          sourcePath: evidence.sourcePath,
-          sourceCreatedAt: evidence.sourceCreatedAt,
-          metadata: evidence.metadata,
-        ),
-      );
-    } catch (_) {
-      // Un archivo que no pasó la autenticación FCE o cuya metadata no pudo
-      // guardarse no debe quedar como una copia aparentemente disponible.
-      if (targetInstalled && await targetFile.exists()) {
-        await targetFile.delete();
+          evidenceId: evidence.id,
+        );
+        if (current?.localCopyState == 'EVICTING' ||
+            (copyBeforeDownload?.localCopyState != 'REMOTE_ONLY' &&
+                current?.localCopyState == 'REMOTE_ONLY')) {
+          throw StateError(
+            'La copia fue liberada mientras se descargaba; solicita otra sincronización para recuperarla.',
+          );
+        }
+        if (await backupFile.exists()) {
+          throw StateError(
+            'Existe una recuperación local pendiente para esta evidencia.',
+          );
+        }
+        final hadPrevious = await targetFile.exists();
+        if (hadPrevious) await targetFile.rename(backupFile.path);
+        var installed = false;
+        try {
+          await temporaryFile.rename(targetPath);
+          installed = true;
+          await _database.saveRecoveredEvidence(
+            LocalEvidenceRecord(
+              id: evidence.id,
+              requisitionId: evidence.requisitionId!,
+              sessionId: evidence.sessionId ?? '',
+              originalName: evidence.name,
+              displayName: evidence.displayName,
+              mimeType: evidence.mimeType ?? 'application/octet-stream',
+              type: _backendKind(evidence.type),
+              acquisitionMethod: evidence.acquisitionMethod ?? 'IMPORTED_FILE',
+              encryptedPath: targetPath,
+              plaintextByteLength: evidence.plaintextByteLength!,
+              ciphertextByteLength: evidence.byteLength,
+              plaintextSha256: evidence.plaintextSha256!,
+              ciphertextSha256: ciphertextSha256,
+              encryptionAlgorithm:
+                  evidence.encryptionAlgorithm ??
+                  EvidenceCryptoService.algorithmName,
+              encryptionVersion:
+                  evidence.encryptionVersion ??
+                  EvidenceCryptoService.formatVersion,
+              aadHash: _crypto.aadHashForEvidence(evidence.id),
+              wrappedKey: localWrappedKey,
+              keyVersion: EvidenceCryptoService.formatVersion,
+              state: 'SINCRONIZADA',
+              clientOperationId: 'offline-${evidence.id}',
+              createdAt: evidence.createdAt,
+              sourcePath: evidence.sourcePath,
+              sourceCreatedAt: evidence.sourceCreatedAt,
+              metadata: evidence.metadata,
+            ),
+          );
+        } catch (_) {
+          if (installed && await targetFile.exists()) await targetFile.delete();
+          if (hadPrevious && await backupFile.exists()) {
+            await backupFile.rename(targetPath);
+          }
+          rethrow;
+        }
+        if (hadPrevious) {
+          try {
+            await backupFile.delete();
+          } on FileSystemException {
+            // El inventario reconciliará este backup sin tocar el FCE nuevo.
+          }
+        }
+      });
+    } catch (error) {
+      // Si falló la instalación, la sección protegida restauró el FCE previo.
+      if (error is FileSystemException && error.osError?.errorCode == 28) {
+        throw const InsufficientEvidenceStorageException();
       }
       rethrow;
     } finally {
-      if (await temporaryFile.exists()) await temporaryFile.delete();
+      try {
+        if (await temporaryFile.exists()) await temporaryFile.delete();
+      } finally {
+        await reservation?.release();
+      }
     }
   }
 
@@ -588,4 +690,12 @@ class EvidenceOfflineSyncService {
     }
     return message.length > 256 ? message.substring(0, 256) : message;
   }
+}
+
+class AutomaticOfflineQuotaException implements Exception {
+  const AutomaticOfflineQuotaException();
+
+  @override
+  String toString() =>
+      'Se alcanzó la cuota automática offline. La evidencia puede verse temporalmente o sincronizarse de forma explícita.';
 }

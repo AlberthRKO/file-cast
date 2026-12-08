@@ -6,6 +6,7 @@ import 'package:file_cast/core/network/http.dart';
 import 'package:file_cast/data/services/remote_request_exception.dart';
 import 'package:file_cast/domain/models/requisition.dart';
 import 'package:file_cast/domain/models/requisition_detail.dart';
+import 'package:file_cast/domain/models/evidence_storage.dart';
 
 /// Cliente HTTP del detalle de una requisa.
 ///
@@ -62,6 +63,61 @@ class RequisitionDetailService {
 
   RequisitionDetail parseCachedSnapshot(String payloadJson) =>
       _parseDetail(jsonDecode(payloadJson));
+
+  Future<EvidenceStorageReceipt> getStorageReceipt({
+    required String requisitionId,
+    required String evidenceId,
+  }) async {
+    final result = await _http.request<EvidenceStorageReceipt>(
+      '/api/v1/requisitions/$requisitionId/evidences/$evidenceId/storage-receipt',
+      onSucces: (body) {
+        final data = _asMap(_asMap(body)['response'])['data'];
+        final receipt = _asMap(data);
+        final byteLength = int.tryParse('${receipt['ciphertextByteLength']}');
+        final confirmedAt = DateTime.tryParse('${receipt['confirmedAt']}');
+        final requiredText = [
+          'receiptId',
+          'requisitionId',
+          'evidenceId',
+          'msFileId',
+          'ciphertextSha256',
+          'custodyEventHash',
+        ];
+        if (receipt['receiptVersion'] != 1 ||
+            receipt['status'] != 'AVAILABLE' ||
+            byteLength == null ||
+            byteLength <= 0 ||
+            confirmedAt == null ||
+            requiredText.any(
+              (key) =>
+                  receipt[key] is! String ||
+                  (receipt[key] as String).trim().isEmpty,
+            )) {
+          throw StateError('El servidor no confirmó una copia verificable.');
+        }
+        return EvidenceStorageReceipt(
+          receiptId: '${receipt['receiptId']}',
+          requisitionId: '${receipt['requisitionId']}',
+          evidenceId: '${receipt['evidenceId']}',
+          msFileId: '${receipt['msFileId']}',
+          ciphertextSha256: '${receipt['ciphertextSha256']}',
+          ciphertextByteLength: byteLength,
+          confirmedAt: confirmedAt,
+          custodyEventHash: '${receipt['custodyEventHash']}',
+        );
+      },
+    );
+    return switch (result) {
+      Left(leftValue: final error) => throw RemoteRequestException(
+        message: error.message ?? 'No se pudo confirmar la copia remota.',
+        statusCode: error.status,
+      ),
+      Right(rightValue: final receipt) => receipt,
+      Either() => throw StateError(
+        'Respuesta inesperada del comprobante remoto.',
+      ),
+    };
+  }
 
   Future<void> deleteEvidence({
     required String requisitionId,

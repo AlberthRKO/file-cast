@@ -11,6 +11,7 @@ import 'package:file_cast/domain/repositories/connectivity_repository.dart';
 import 'package:file_cast/domain/repositories/requisition_creation_repository.dart';
 import 'package:file_cast/domain/repositories/requisition_detail_repository.dart';
 import 'package:file_cast/domain/repositories/requisition_repository.dart';
+import 'package:file_cast/domain/repositories/evidence_storage_repository.dart';
 import 'package:file_cast/domain/services/audio_playback_service.dart';
 import 'package:file_cast/domain/services/evidence_decryption_service.dart';
 import 'package:file_cast/domain/services/evidence_image_thumbnail_service.dart';
@@ -41,6 +42,8 @@ import 'package:file_cast/ui/features/requisitions/widgets/requisition_case_card
 import 'package:file_cast/ui/features/requisitions/widgets/requisition_person_selection_card.dart';
 import 'package:file_cast/ui/features/requisitions/widgets/requisition_search_input.dart';
 import 'package:file_cast/ui/features/requisitions/widgets/requisition_section_card.dart';
+import 'package:file_cast/ui/features/storage/views/evidence_storage_sheet.dart';
+import 'package:file_cast/ui/features/storage/views/evidence_storage_summary_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:go_router/go_router.dart';
@@ -69,6 +72,7 @@ class RequisitionDetailRoute extends StatelessWidget {
           requisitionRepository: context.read<RequisitionRepository>(),
           creationRepository: context.read<RequisitionCreationRepository>(),
           previewService: context.read<EvidencePreviewService>(),
+          storageRepository: context.read<EvidenceStorageRepository>(),
           connectivity: context.read<ConnectivityRepository>(),
           requisitionId: requisitionId,
           currentActorId: context
@@ -269,6 +273,7 @@ class _RequisitionDetailViewState extends State<RequisitionDetailView> {
                       if (viewModel.canViewEvidence)
                         _SummaryFooter(
                           sessionsLabel: '${detail.sessions.length} sesiones',
+                          onShowStorageInfo: () => _showStorageInfo(context),
                           evidenceLabel: viewModel.failedEvidenceCount > 0
                               ? 'Evidencias con errores'
                               : viewModel.pendingEvidenceCount > 0
@@ -309,7 +314,6 @@ class _RequisitionDetailViewState extends State<RequisitionDetailView> {
                               : () => _showPendingEvidence(context),
                         ),
                       if (viewModel.canViewEvidence) ...[
-                        const SizedBox(height: AppSpace.m),
                         _EvidenceTotals(categories: categories),
                       ],
                       if (viewModel.canViewEvidence)
@@ -455,6 +459,50 @@ class _RequisitionDetailViewState extends State<RequisitionDetailView> {
   void _showEvidenceCategory(EvidenceCategory category) {
     if (!mounted) return;
     setState(() => _openEvidenceCategory = category);
+  }
+
+  String _storageRequisitionReference() {
+    final requisition = detail.requisition;
+    final person = requisition.subjectName?.trim();
+    if (person != null && person.isNotEmpty) return 'Persona · $person';
+    final cud = requisition.cud?.trim();
+    if (cud != null && cud.isNotEmpty) return 'Caso · CUD $cud';
+    return 'Caso · ${requisition.caseName}';
+  }
+
+  Future<void> _showStorage(BuildContext context) =>
+      showAppModalBottomSheet<void>(
+        context: context,
+        useSafeArea: true,
+        enableDrag: false,
+        maxWidth: AppSize.formMaxWidth,
+        builder: (_) => EvidenceStorageSheet(
+          requisitionId: detail.requisition.id,
+          requisitionReference: _storageRequisitionReference(),
+          onReleased: () => unawaited(viewModel.localCopyChanged()),
+        ),
+      );
+
+  Future<void> _showStorageInfo(BuildContext context) =>
+      showAppModalBottomSheet<void>(
+        context: context,
+        useSafeArea: true,
+        enableDrag: false,
+        maxWidth: AppSize.formMaxWidth,
+        builder: (sheetContext) => EvidenceStorageSummarySheet(
+          summary: viewModel.storageSummary,
+          onClose: () => Navigator.of(sheetContext).pop(),
+          onManage: () {
+            Navigator.of(sheetContext).pop();
+            unawaited(_openStorageAfterInfo(context));
+          },
+        ),
+      );
+
+  Future<void> _openStorageAfterInfo(BuildContext context) async {
+    await Future<void>.delayed(Duration.zero);
+    if (!context.mounted) return;
+    await _showStorage(context);
   }
 
   void _closeEvidenceCategory() {
@@ -1525,6 +1573,7 @@ class _SummaryMetric extends StatelessWidget {
 class _SummaryFooter extends StatelessWidget {
   const _SummaryFooter({
     required this.sessionsLabel,
+    required this.onShowStorageInfo,
     required this.evidenceLabel,
     required this.uploadProgress,
     required this.offlineSyncProgress,
@@ -1547,6 +1596,7 @@ class _SummaryFooter extends StatelessWidget {
   });
 
   final String sessionsLabel;
+  final VoidCallback onShowStorageInfo;
   final String evidenceLabel;
   final EvidenceUploadProgress? uploadProgress;
   final EvidenceOfflineSyncProgress? offlineSyncProgress;
@@ -1569,6 +1619,8 @@ class _SummaryFooter extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final allOfflineAvailable =
         offlineTotalCount > 0 &&
         offlineAvailableCount >= offlineTotalCount &&
@@ -1632,7 +1684,34 @@ class _SummaryFooter extends StatelessWidget {
           offlineAction,
           const SizedBox(height: AppSpace.s),
         ],
-        metrics,
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: metrics),
+            const SizedBox(width: AppSpace.s),
+            IconButton(
+              tooltip: 'Ver almacenamiento',
+              onPressed: onShowStorageInfo,
+              style: IconButton.styleFrom(
+                foregroundColor: scheme.onPrimary,
+                backgroundColor: scheme.primary,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(AppRadius.s),
+                ),
+                minimumSize: const Size.square(AppSize.minTouchTarget),
+              ),
+              icon: SvgPicture.asset(
+                'assets/images/icons/phone.svg',
+                width: AppSize.iconM,
+                height: AppSize.iconM,
+                colorFilter: ColorFilter.mode(
+                  scheme.onPrimary,
+                  BlendMode.srcIn,
+                ),
+              ),
+            ),
+          ],
+        ),
       ],
     );
   }

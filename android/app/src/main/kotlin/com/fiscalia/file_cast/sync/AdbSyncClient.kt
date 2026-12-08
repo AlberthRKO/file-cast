@@ -58,6 +58,7 @@ class AdbSyncClient(private val transport: UsbAdbTransport) {
         private const val MAX_NAME_BYTES = 4 * 1024
         private const val MAX_DATA_CHUNK = 1024 * 1024
         private const val MAX_FILE_BYTES = 0xFFFF_FFFFL
+        private const val MIN_FREE_SPACE_BYTES = 256L * 1024L * 1024L
         private const val SHARED_STORAGE_ROOT = "/sdcard"
     }
 
@@ -174,6 +175,9 @@ class AdbSyncClient(private val transport: UsbAdbTransport) {
                             val data = reader.readExact(length, timeoutMs)
                             received += data.size
                             if (received > MAX_FILE_BYTES) throw IOException("The transferred file exceeds the ADB sync v1 limit")
+                            if (destinationDirectory.usableSpace < MIN_FREE_SPACE_BYTES + data.size) {
+                                throw IOException("No hay espacio suficiente para continuar la transferencia. Libera espacio e inténtalo nuevamente.")
+                            }
                             output.write(data)
                             digest.update(data)
                             onProgress(received)

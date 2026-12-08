@@ -11,9 +11,29 @@ Actualización de retención de previews y plan UVC unificado: 19 de noviembre d
 Implementación de cambio jerárquico de rol de participantes: 20 de noviembre de 2026
 Plan de adquisición USB iPhone: 10 de septiembre de 2026
 Actualización de cifrado local, outbox FCE y recuperación entre dispositivos: 6 de octubre de 2026
+Implementación inicial de gestión de copias locales y medición de espacio: 8 de diciembre de 2026
 Alcance revisado: Flutter/Dart, Android nativo Kotlin, configuración iOS, documentación, historial Git reciente, mockups adjuntos y validadores locales.
 
 ## Dictamen ejecutivo
+
+La implementación inicial de almacenamiento añade medición Android/iOS,
+preflight con margen operativo, inventario por requisa y cuenta, y liberación
+de FCE locales solo tras verificar un comprobante remoto. La verificación
+guarda el comprobante y confirma la clave al finalizar la subida; las limpiezas
+posteriores pueden hacerse offline, comprobando tamaño y hash local. La base SQLCipher
+sube a versión 15. El detalle y configuración muestran el espacio disponible;
+una subida confirmada puede liberar automáticamente su copia bajo presión.
+La gestión admite selección múltiple, reserva espacio entre tareas Flutter y
+WorkManager, limita el guardado automático al abrir evidencias y recupera
+retiradas o reemplazos interrumpidos sin borrar una copia previa válida.
+Las evidencias pendientes solo se pueden descartar desde almacenamiento si
+nunca tuvieron un intento de sincronización; los estados ambiguos quedan
+protegidos. El modal explica que el límite de descarga automática equivale al
+20 % de capacidad, con límites de 2 a 20 GiB, y lo diferencia del espacio libre.
+El alcance y las tareas restantes están en
+[EVIDENCE_STORAGE_MANAGEMENT_IMPLEMENTATION_PLAN.md](EVIDENCE_STORAGE_MANAGEMENT_IMPLEMENTATION_PLAN.md).
+Esta entrega requiere generación Freezed, compilación Flutter y validación
+física por el propietario antes de considerarse lista para producción.
 
 El proyecto es **viable por etapas**, con una diferencia esencial entre plataformas:
 

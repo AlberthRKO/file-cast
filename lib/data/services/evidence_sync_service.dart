@@ -12,6 +12,7 @@ import 'package:file_cast/data/services/local_evidence_database_service.dart';
 import 'package:file_cast/data/services/remote_request_exception.dart';
 import 'package:file_cast/domain/models/evidence_upload_progress.dart';
 import 'package:file_cast/domain/repositories/connectivity_repository.dart';
+import 'package:file_cast/domain/repositories/evidence_storage_repository.dart';
 import 'package:http/http.dart' as http;
 
 /// Consume la outbox local cuando existe conectividad.
@@ -25,13 +26,15 @@ class EvidenceSyncService {
     LocalNotificationService? notifications,
     EvidenceBackgroundSyncService? backgroundScheduler,
     ConnectivityRepository? connectivity,
+    EvidenceStorageRepository? evidenceStorage,
   }) : _http = http,
        _database = database,
        _crypto = crypto,
        _keyExchange = keyExchange,
        _notifications = notifications,
        _backgroundScheduler = backgroundScheduler,
-       _institutionalConnectivity = connectivity;
+       _institutionalConnectivity = connectivity,
+       _evidenceStorage = evidenceStorage;
 
   final Http _http;
   final LocalEvidenceDatabaseService _database;
@@ -40,6 +43,7 @@ class EvidenceSyncService {
   final LocalNotificationService? _notifications;
   final EvidenceBackgroundSyncService? _backgroundScheduler;
   final ConnectivityRepository? _institutionalConnectivity;
+  final EvidenceStorageRepository? _evidenceStorage;
   final Connectivity _connectivity = Connectivity();
   StreamSubscription<List<ConnectivityResult>>? _connectivitySubscription;
   StreamSubscription<ConnectivityStatus>? _reachabilitySubscription;
@@ -524,6 +528,23 @@ class EvidenceSyncService {
         // el servidor ya confirmó el archivo, persistimos esa confirmación y
         // pausamos únicamente los siguientes; así un reintento no lo duplica.
         await _database.markUploaded(evidence.id, remoteId);
+        try {
+          await _evidenceStorage?.cacheUploadedReceipt(
+            requisitionId: evidence.requisitionId,
+            evidenceId: evidence.id,
+          );
+        } on Object {
+          // Sin comprobante persistido no se permite liberar la copia local.
+        }
+        try {
+          await _evidenceStorage?.releaseUploadedCopyUnderPressure(
+            requisitionId: evidence.requisitionId,
+            evidenceId: evidence.id,
+          );
+        } on Object {
+          // La subida ya fue confirmada. Si el comprobante o la medición
+          // fallan, se conserva el FCE y la outbox sincronizada.
+        }
         completed.update(
           evidence.requisitionId,
           (value) => value + 1,

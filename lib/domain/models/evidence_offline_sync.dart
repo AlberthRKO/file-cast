@@ -64,6 +64,7 @@ final class EvidenceOfflineSyncResult {
     required this.failed,
     this.errors = const [],
     this.backgroundRetryScheduled = false,
+    this.quotaExceeded = false,
   });
 
   final int total;
@@ -72,6 +73,7 @@ final class EvidenceOfflineSyncResult {
   final int failed;
   final List<String> errors;
   final bool backgroundRetryScheduled;
+  final bool quotaExceeded;
 
   bool get hasFailures => failed > 0;
   int get available => completed + skipped;

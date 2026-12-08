@@ -418,8 +418,63 @@ class EvidenceCryptoService implements EvidenceDecryptionService {
     }
   }
 
-  /// Materializa un archivo temporal solo para una vista previa local.
-  /// El caller debe eliminar el resultado al cerrar la vista.
+  /// Autentica los bloques FCE y el hash plano sin crear un archivo plano.
+  Future<void> verifyEncryptedFile({
+    required String evidenceId,
+    required String encryptedPath,
+    required String wrappedKey,
+    required String expectedPlaintextSha256,
+    String? wrapAlgorithm,
+  }) async {
+    final source = await File(encryptedPath).open();
+    final plaintextHasher = _StreamingSha256();
+    try {
+      final magic = await _readExactly(source, _magic.length);
+      if (!_sameBytes(magic, _magic)) {
+        throw StateError('Formato FCE no reconocido.');
+      }
+      final version = _readU32(await _readExactly(source, 4));
+      if (version != chunkSize) {
+        throw StateError('Tamaño de bloque FCE no soportado.');
+      }
+      final dataKey = wrapAlgorithm == deviceKeyAlgorithm
+          ? await _unwrapDeviceDataKey(wrappedKey, evidenceId)
+          : await _unwrapDataKey(wrappedKey);
+      var chunkIndex = 0;
+      while (true) {
+        final lengthBytes = await _readMaybe(source, 4);
+        if (lengthBytes == null) break;
+        final originalLength = _readU32(lengthBytes);
+        final nonce = await _readExactly(source, _nonceLength);
+        final ciphertextLength = _readU32(await _readExactly(source, 4));
+        if (originalLength > chunkSize ||
+            ciphertextLength == 0 ||
+            ciphertextLength > chunkSize) {
+          throw StateError('Registro FCE inválido.');
+        }
+        final ciphertext = await _readExactly(source, ciphertextLength);
+        final mac = await _readExactly(source, _macLength);
+        final plaintext = await _aes.decrypt(
+          SecretBox(ciphertext, nonce: nonce, mac: Mac(mac)),
+          secretKey: dataKey,
+          aad: _aad(evidenceId, chunkIndex),
+        );
+        if (plaintext.length != originalLength) {
+          throw StateError('La longitud de un bloque FCE no coincide.');
+        }
+        plaintextHasher.add(plaintext);
+        chunkIndex++;
+      }
+      if (plaintextHasher.close() != expectedPlaintextSha256.toLowerCase()) {
+        throw StateError('El hash de la evidencia descifrada no coincide.');
+      }
+      // El hash tiene prioridad sobre longitudes históricas incorrectas,
+      // igual que en decryptToTemporaryFile.
+    } finally {
+      await source.close();
+    }
+  }
+
   @override
   Future<String> decryptToTemporaryFile({
     required String evidenceId,

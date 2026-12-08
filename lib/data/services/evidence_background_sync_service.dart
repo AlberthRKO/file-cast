@@ -6,6 +6,8 @@ import 'package:file_cast/core/network/http.dart' as file_cast_http;
 import 'package:file_cast/core/notifications/local_notification_service.dart';
 import 'package:file_cast/core/storage/secure_storage_service.dart';
 import 'package:file_cast/data/services/auth_session_service.dart';
+import 'package:file_cast/data/repositories/evidence_storage_repository_impl.dart';
+import 'package:file_cast/data/services/device_storage_service.dart';
 import 'package:file_cast/data/services/evidence_crypto_service.dart';
 import 'package:file_cast/data/services/evidence_key_exchange_service.dart';
 import 'package:file_cast/data/services/evidence_offline_sync_service.dart';
@@ -226,6 +228,13 @@ void evidenceBackgroundCallbackDispatcher() {
       http: client,
       crypto: crypto,
     );
+    final detailService = RequisitionDetailService(http: client);
+    final evidenceStorage = EvidenceStorageRepositoryImpl(
+      device: DeviceStorageService(database: database),
+      database: database,
+      detailService: detailService,
+      keyExchange: keyExchange,
+    );
     try {
       final user = await auth.validateCurrentUserOnline();
       final authorization = InspectorAuthorizationPolicy(
@@ -241,9 +250,7 @@ void evidenceBackgroundCallbackDispatcher() {
         if (requisitionId == null || requisitionId.isEmpty) return false;
         late final RequisitionDetail detail;
         try {
-          detail = await RequisitionDetailService(http: client).getDetail(
-            requisitionId,
-          );
+          detail = await detailService.getDetail(requisitionId);
         } on RemoteRequestException catch (error) {
           if (error.statusCode == 403 || error.statusCode == 404) {
             await database.markRequisitionAccessDenied(requisitionId);
@@ -268,6 +275,8 @@ void evidenceBackgroundCallbackDispatcher() {
           database: database,
           crypto: crypto,
           keyExchange: keyExchange,
+          storage: DeviceStorageService(database: database),
+          storageRepository: evidenceStorage,
           notifications: notifications,
         );
         final result = await offline.syncRequisition(
@@ -295,6 +304,7 @@ void evidenceBackgroundCallbackDispatcher() {
         crypto: crypto,
         keyExchange: keyExchange,
         notifications: notifications,
+        evidenceStorage: evidenceStorage,
       );
       upload.updateAuthorization(
         isAuthenticated: true,

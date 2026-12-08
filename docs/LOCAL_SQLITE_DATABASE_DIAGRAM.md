@@ -1,6 +1,6 @@
 # Base de datos SQLite local de File Cast
 
-Fecha de revisión: 24 de noviembre de 2026
+Fecha de revisión: 8 de diciembre de 2026
 Fuente de verdad del esquema:
 [`LocalEvidenceDatabaseService`](../lib/data/services/local_evidence_database_service.dart)
 
@@ -11,13 +11,13 @@ File Cast utiliza una única base SQLite cifrada mediante `sqflite_sqlcipher`.
 | Propiedad | Valor |
 |---|---|
 | Archivo | `file_cast_evidence_v1.db` |
-| Versión actual | `10` |
+| Versión actual | `15` |
 | Motor | SQLite + SQLCipher |
 | Ubicación | `getDatabasesPath()` de la plataforma |
 | Clave SQLCipher | 32 bytes aleatorios codificados en Base64 URL |
 | Almacenamiento de la clave | `FlutterSecureStorage`, clave `file_cast_evidence_database_key_v1` |
 | Servicio propietario | `LocalEvidenceDatabaseService` |
-| Tablas | 7 |
+| Tablas | 11 |
 
 La base no contiene el archivo original de una evidencia. Los FCE cifrados se
 guardan en almacenamiento privado y SQLite conserva su referencia, hashes,
@@ -90,12 +90,35 @@ erDiagram
         TEXT clave_envuelta
         INTEGER version_clave
         TEXT estado
+        TEXT local_copy_state
+        TEXT copy_origin
         TEXT ms_archivo_id
         TEXT ruta_origen
         TEXT sujeto_person_ids
         TEXT client_operation_id
         TEXT creado_at
         TEXT actualizado_at
+    }
+
+    EVIDENCE_STORAGE_RECEIPTS {
+        TEXT account_id PK
+        TEXT evidence_id PK
+        TEXT requisition_id
+        TEXT receipt_id
+        TEXT ms_file_id
+        TEXT ciphertext_sha256
+        INTEGER ciphertext_byte_length
+        TEXT confirmed_at
+        TEXT custody_event_hash
+        TEXT checked_at
+    }
+
+    STORAGE_RESERVATIONS {
+        TEXT id PK
+        TEXT account_id
+        INTEGER bytes
+        TEXT evidence_id
+        INTEGER expires_at
     }
 
     OUTBOX_EVIDENCIAS {
@@ -262,6 +285,8 @@ pendiente de subida y evidencia remota descargada como FCE para uso offline.
 | `clave_envuelta` | TEXT | No | Clave de datos envuelta para almacenamiento local. |
 | `version_clave` | INTEGER | No | Versión de la clave. |
 | `estado` | TEXT | No | Estado local de la evidencia. |
+| `local_copy_state` | TEXT | No | `PRESENT` o `REMOTE_ONLY`; separa disponibilidad en el dispositivo de la subida. |
+| `copy_origin` | TEXT | No | `LOCAL_ACQUISITION` o `REMOTE_DOWNLOAD`. |
 | `ms_archivo_id` | TEXT | Sí | ID confirmado por ms-files-v2. |
 | `ruta_origen` | TEXT | Sí | Ruta o referencia del origen de adquisición. |
 | `sujeto_person_ids` | TEXT | No | Arreglo JSON de IDs de personas; default `[]`. |
@@ -340,6 +365,24 @@ Clave primaria `(account_id, cache_key)` e índice por `(account_id, created_at)
 La caché conserva como máximo 128 elementos y 40 MiB por cuenta; no inserta
 miniaturas individuales mayores de 2 MiB. Al superar el límite elimina primero
 las entradas más antiguas. Si falta una miniatura, se regenera desde el FCE.
+
+### 4.8 `evidence_storage_receipts`
+
+Guarda por cuenta y evidencia la última confirmación remota usada antes de
+retirar un FCE local. Contiene `requisition_id`, `receipt_id`, `ms_file_id`,
+SHA-256 y tamaño del FCE, fecha `confirmed_at`, hash del evento de custodia y
+`checked_at`. La liberación consulta nuevamente al backend y compara estos
+datos con el archivo local; una fila `SINCRONIZADA` por sí sola nunca autoriza
+la limpieza. La ruta esperada permanece en `ruta_cifrada` cuando el estado
+local pasa a `REMOTE_ONLY`.
+
+### 4.9 `storage_reservations`
+
+Registra el pico de bytes previsto por una operación de File Cast. La app y
+WorkManager comprueban la capacidad física y descuentan las reservas activas
+en una sección serializada. Las reservas se renuevan durante la operación y
+vencen tras quince minutos sin renovación; un proceso nuevo elimina las
+vencidas antes de reservar. No apartan espacio frente a otras apps.
 
 ## 5. Relaciones y reglas de integridad
 
@@ -450,8 +493,11 @@ columna ya creada.
    SQL finas sobre participantes, sujetos o sesiones remotas.
 4. La outbox sólo modela subida de evidencias; todavía no existe una outbox
    genérica para tombstones, cambios de permisos o conflictos versionados.
-5. No existen tablas de chunks, receipts ni ledger de custodia append-only.
-6. No existe una tabla de cuotas, reservas de espacio o política de retención.
+5. Existe un comprobante local de almacenamiento remoto, pero aún no hay
+   tablas de chunks ni ledger de custodia append-only local.
+6. La cuota flexible del guardado automático se calcula con la capacidad del
+   volumen y no tiene tabla de preferencias; la política institucional de
+   retención todavía no está codificada.
 7. `evidencias_locales_requisa_idx` y `evidencias_locales_account_idx` son
    redundantes en instalaciones nuevas v9; una migración futura puede consolidar
    ambos después de medir planes de consulta.

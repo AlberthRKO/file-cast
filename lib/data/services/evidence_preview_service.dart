@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:file_cast/core/errors/either.dart';
 import 'package:file_cast/core/network/http.dart';
 import 'package:file_cast/data/services/evidence_crypto_service.dart';
+import 'package:file_cast/data/services/device_storage_service.dart';
 import 'package:file_cast/data/services/evidence_key_exchange_service.dart';
 import 'package:file_cast/data/services/remote_document_preview_service.dart';
 import 'package:file_cast/domain/models/requisition_detail.dart';
@@ -45,15 +46,18 @@ class RemoteEvidencePreviewService implements EvidencePreviewService {
     required EvidenceCryptoService crypto,
     required EvidenceKeyExchangeService keyExchange,
     required RemoteDocumentPreviewService documentPreview,
+    DeviceStorageService storage = const DeviceStorageService(),
   }) : _http = http,
        _crypto = crypto,
        _keyExchange = keyExchange,
-       _documentPreview = documentPreview;
+       _documentPreview = documentPreview,
+       _storage = storage;
 
   final Http _http;
   final EvidenceCryptoService _crypto;
   final EvidenceKeyExchangeService _keyExchange;
   final RemoteDocumentPreviewService _documentPreview;
+  final DeviceStorageService _storage;
 
   @override
   Future<PreparedEvidencePreview> prepare(
@@ -110,15 +114,23 @@ class RemoteEvidencePreviewService implements EvidencePreviewService {
         );
       }
       if (path != null && path.isNotEmpty) {
-        path = await _crypto.decryptToTemporaryFile(
+        final reservation = await _storage.reserveAdditionalBytes(
+          evidence.plaintextByteLength ?? evidence.byteLength,
           evidenceId: evidence.id,
-          encryptedPath: path,
-          wrappedKey: resolvedWrappedKey!,
-          wrapAlgorithm: resolvedWrapAlgorithm,
-          outputPath: _temporaryPathFor(evidence),
-          expectedPlaintextSha256: evidence.plaintextSha256,
-          expectedPlaintextByteLength: evidence.plaintextByteLength,
         );
+        try {
+          path = await _crypto.decryptToTemporaryFile(
+            evidenceId: evidence.id,
+            encryptedPath: path,
+            wrappedKey: resolvedWrappedKey!,
+            wrapAlgorithm: resolvedWrapAlgorithm,
+            outputPath: _temporaryPathFor(evidence),
+            expectedPlaintextSha256: evidence.plaintextSha256,
+            expectedPlaintextByteLength: evidence.plaintextByteLength,
+          );
+        } finally {
+          await reservation.release();
+        }
         isTemporary = true;
       }
     }
@@ -128,53 +140,73 @@ class RemoteEvidencePreviewService implements EvidencePreviewService {
       if (url == null || url.isEmpty) {
         throw StateError('La evidencia todavía no tiene contenido disponible.');
       }
-      onProgress?.call(EvidenceOfflineSyncStage.downloading, null);
-      final encryptedPath = await _downloadToTemporaryFile(
-        evidence,
-        url,
-        onProgress: (fraction) =>
-            onProgress?.call(EvidenceOfflineSyncStage.downloading, fraction),
-      );
-      if (evidence.encrypted) {
-        onProgress?.call(EvidenceOfflineSyncStage.securing, null);
+      if (evidence.byteLength <= 0) {
+        throw StateError(
+          'No se conoce el tamaño de esta evidencia; no se puede reservar espacio para abrirla.',
+        );
       }
-      if (evidence.encrypted) {
-        if (resolvedWrappedKey == null || resolvedWrappedKey.isEmpty) {
-          final requisitionId = evidence.requisitionId;
-          if (requisitionId != null && requisitionId.isNotEmpty) {
-            resolvedWrappedKey = await _localWrappedKey(
-              requisitionId: requisitionId,
-              evidenceId: evidence.id,
-            );
-            if (resolvedWrappedKey != null && resolvedWrappedKey.isNotEmpty) {
-              resolvedWrapAlgorithm =
-                  EvidenceCryptoService.localKeyWrapAlgorithm;
+      onProgress?.call(EvidenceOfflineSyncStage.downloading, null);
+      final reservation = await _storage.reserveAdditionalBytes(
+        evidence.byteLength +
+            (evidence.encrypted
+                ? evidence.plaintextByteLength ?? evidence.byteLength
+                : 0),
+      );
+      String? downloadedPath;
+      try {
+        final encryptedPath = await _downloadToTemporaryFile(
+          evidence,
+          url,
+          onProgress: (fraction) =>
+              onProgress?.call(EvidenceOfflineSyncStage.downloading, fraction),
+        );
+        downloadedPath = encryptedPath;
+        if (evidence.encrypted) {
+          onProgress?.call(EvidenceOfflineSyncStage.securing, null);
+        }
+        if (evidence.encrypted) {
+          if (resolvedWrappedKey == null || resolvedWrappedKey.isEmpty) {
+            final requisitionId = evidence.requisitionId;
+            if (requisitionId != null && requisitionId.isNotEmpty) {
+              resolvedWrappedKey = await _localWrappedKey(
+                requisitionId: requisitionId,
+                evidenceId: evidence.id,
+              );
+              if (resolvedWrappedKey != null && resolvedWrappedKey.isNotEmpty) {
+                resolvedWrapAlgorithm =
+                    EvidenceCryptoService.localKeyWrapAlgorithm;
+              }
             }
           }
+          if (resolvedWrappedKey == null || resolvedWrappedKey.isEmpty) {
+            await _deleteTemporary(encryptedPath);
+            throw StateError(
+              'Esta evidencia cifrada no tiene una clave disponible para verla.',
+            );
+          }
+          try {
+            path = await _crypto.decryptToTemporaryFile(
+              evidenceId: evidence.id,
+              encryptedPath: encryptedPath,
+              wrappedKey: resolvedWrappedKey!,
+              wrapAlgorithm: resolvedWrapAlgorithm,
+              outputPath: _temporaryPathFor(evidence),
+              expectedPlaintextSha256: evidence.plaintextSha256,
+              expectedPlaintextByteLength: evidence.plaintextByteLength,
+            );
+          } finally {
+            await _deleteTemporary(encryptedPath);
+          }
+        } else {
+          path = encryptedPath;
         }
-        if (resolvedWrappedKey == null || resolvedWrappedKey.isEmpty) {
-          await _deleteTemporary(encryptedPath);
-          throw StateError(
-            'Esta evidencia cifrada no tiene una clave disponible para verla.',
-          );
-        }
-        try {
-          path = await _crypto.decryptToTemporaryFile(
-            evidenceId: evidence.id,
-            encryptedPath: encryptedPath,
-            wrappedKey: resolvedWrappedKey!,
-            wrapAlgorithm: resolvedWrapAlgorithm,
-            outputPath: _temporaryPathFor(evidence),
-            expectedPlaintextSha256: evidence.plaintextSha256,
-            expectedPlaintextByteLength: evidence.plaintextByteLength,
-          );
-        } finally {
-          await _deleteTemporary(encryptedPath);
-        }
-      } else {
-        path = encryptedPath;
+        isTemporary = true;
+      } catch (_) {
+        if (downloadedPath != null) await _deleteTemporary(downloadedPath);
+        rethrow;
+      } finally {
+        await reservation.release();
       }
-      isTemporary = true;
     }
 
     try {

@@ -5,6 +5,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:file_cast/core/storage/secure_storage_service.dart';
+import 'package:file_cast/domain/models/evidence_storage.dart';
 import 'package:sqflite_sqlcipher/sqflite.dart';
 
 /// Persistencia local cifrada para evidencias y operaciones pendientes.
@@ -113,7 +114,7 @@ class LocalEvidenceDatabaseService {
       return await openDatabase(
         path,
         password: key,
-        version: 13,
+        version: 15,
         onCreate: (db, _) async {
           await db.execute('''
             CREATE TABLE evidencias_locales (
@@ -137,6 +138,8 @@ class LocalEvidenceDatabaseService {
               clave_envuelta TEXT NOT NULL,
               version_clave INTEGER NOT NULL,
               estado TEXT NOT NULL,
+              local_copy_state TEXT NOT NULL DEFAULT 'PRESENT',
+              copy_origin TEXT NOT NULL DEFAULT 'LOCAL_ACQUISITION',
               ms_archivo_id TEXT,
               ruta_origen TEXT,
               creado_origen_at TEXT,
@@ -177,6 +180,8 @@ class LocalEvidenceDatabaseService {
           await _createAccessDenialsTable(db);
           await _createImageThumbnailCache(db);
           await _createVideoThumbnailCache(db);
+          await _createStorageReceiptTable(db);
+          await _createStorageReservationsTable(db);
         },
         onUpgrade: (db, oldVersion, _) async {
           if (oldVersion < 2) {
@@ -258,6 +263,26 @@ class LocalEvidenceDatabaseService {
             );
           }
           if (oldVersion < 13) await _createAccessDenialsTable(db);
+          if (oldVersion < 14) {
+            await _ensureColumn(
+              db,
+              table: 'evidencias_locales',
+              column: 'local_copy_state',
+              definition: "TEXT NOT NULL DEFAULT 'PRESENT'",
+            );
+            await _ensureColumn(
+              db,
+              table: 'evidencias_locales',
+              column: 'copy_origin',
+              definition: "TEXT NOT NULL DEFAULT 'LOCAL_ACQUISITION'",
+            );
+            await db.rawUpdate(
+              "UPDATE evidencias_locales SET copy_origin = 'REMOTE_DOWNLOAD' "
+              "WHERE client_operation_id LIKE 'offline-%'",
+            );
+            await _createStorageReceiptTable(db);
+          }
+          if (oldVersion < 15) await _createStorageReservationsTable(db);
         },
       );
     } on Object catch (error, stackTrace) {
@@ -367,6 +392,121 @@ class LocalEvidenceDatabaseService {
       CREATE INDEX IF NOT EXISTS video_thumbnail_cache_age_idx
       ON video_thumbnail_cache(account_id, created_at)
     ''');
+  }
+
+  Future<void> _createStorageReceiptTable(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS evidence_storage_receipts (
+        account_id TEXT NOT NULL,
+        evidence_id TEXT NOT NULL,
+        requisition_id TEXT NOT NULL,
+        receipt_id TEXT NOT NULL,
+        ms_file_id TEXT NOT NULL,
+        ciphertext_sha256 TEXT NOT NULL,
+        ciphertext_byte_length INTEGER NOT NULL,
+        confirmed_at TEXT NOT NULL,
+        custody_event_hash TEXT NOT NULL,
+        checked_at TEXT NOT NULL,
+        PRIMARY KEY (account_id, evidence_id)
+      )
+    ''');
+  }
+
+  Future<void> _createStorageReservationsTable(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS storage_reservations (
+        id TEXT PRIMARY KEY,
+        account_id TEXT NOT NULL,
+        bytes INTEGER NOT NULL,
+        evidence_id TEXT,
+        expires_at INTEGER NOT NULL
+      )
+    ''');
+    await db.execute('''
+      CREATE INDEX IF NOT EXISTS storage_reservations_expiry_idx
+      ON storage_reservations(expires_at)
+    ''');
+  }
+
+  Future<bool> tryReserveStorage({
+    required String id,
+    required int bytes,
+    required int availableBytes,
+    required int safetyReserveBytes,
+    required Duration leaseDuration,
+    String? evidenceId,
+  }) async {
+    final accountId = await _requiredAccountId();
+    return withSyncLock(() async {
+      final db = await database;
+      return db.transaction<bool>((txn) async {
+        final now = DateTime.now().millisecondsSinceEpoch;
+        await txn.delete(
+          'storage_reservations',
+          where: 'expires_at <= ?',
+          whereArgs: [now],
+        );
+        final rows = await txn.rawQuery(
+          'SELECT COALESCE(SUM(bytes), 0) AS bytes FROM storage_reservations',
+        );
+        final reserved = (rows.single['bytes'] as num?)?.toInt() ?? 0;
+        if (availableBytes - reserved < bytes + safetyReserveBytes) {
+          return false;
+        }
+        await txn.insert('storage_reservations', {
+          'id': id,
+          'account_id': accountId,
+          'bytes': bytes,
+          'evidence_id': evidenceId,
+          'expires_at': now + leaseDuration.inMilliseconds,
+        });
+        return true;
+      });
+    });
+  }
+
+  Future<void> renewStorageReservation(
+    String id,
+    Duration leaseDuration,
+  ) async {
+    final db = await database;
+    await db.update(
+      'storage_reservations',
+      {
+        'expires_at':
+            DateTime.now().millisecondsSinceEpoch +
+            leaseDuration.inMilliseconds,
+      },
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  Future<void> releaseStorageReservation(String id) async {
+    final db = await database;
+    await db.delete('storage_reservations', where: 'id = ?', whereArgs: [id]);
+  }
+
+  Future<int> activeStorageReservationBytes() async {
+    final db = await database;
+    final rows = await db.rawQuery(
+      'SELECT COALESCE(SUM(bytes), 0) AS bytes FROM storage_reservations '
+      'WHERE expires_at > ?',
+      [DateTime.now().millisecondsSinceEpoch],
+    );
+    return (rows.single['bytes'] as num?)?.toInt() ?? 0;
+  }
+
+  Future<bool> hasActiveEvidenceReservation(String evidenceId) async {
+    final db = await database;
+    final rows = await db.query(
+      'storage_reservations',
+      columns: ['id'],
+      where: 'evidence_id = ? AND expires_at > ?',
+      whereArgs: [evidenceId, DateTime.now().millisecondsSinceEpoch],
+      limit: 1,
+    );
+    return rows.isNotEmpty;
   }
 
   Future<String> _requiredAccountId() async {
@@ -911,6 +1051,8 @@ class LocalEvidenceDatabaseService {
           'ruta_cifrada': storedPath,
           'account_id': accountId,
           'estado': 'SINCRONIZADA',
+          'local_copy_state': 'PRESENT',
+          'copy_origin': 'REMOTE_DOWNLOAD',
           'actualizado_at': now,
         },
         conflictAlgorithm: ConflictAlgorithm.replace,
@@ -1105,6 +1247,7 @@ class LocalEvidenceDatabaseService {
           '''
           UPDATE outbox_evidencias
           SET estado = 'ERROR',
+              intentos = CASE WHEN intentos = 0 THEN 1 ELSE intentos END,
               ultimo_error = 'La sincronización anterior no finalizó.',
               actualizado_at = ?
           WHERE estado = 'SUBIENDO' AND actualizado_at <= ?
@@ -1151,14 +1294,16 @@ class LocalEvidenceDatabaseService {
         if (rows.isEmpty) return const <LocalEvidenceRecord>[];
 
         for (final row in rows) {
-          await txn.update(
-            'outbox_evidencias',
-            {
-              'estado': 'SUBIENDO',
-              'actualizado_at': nowIso,
-            },
-            where: 'evidencia_id = ? AND estado IN (?, ?)',
-            whereArgs: [row['id'], 'PENDIENTE', 'ERROR'],
+          // Contar desde la reclamación: el servidor puede aceptar la intención
+          // antes de que la app alcance a guardar su respuesta local.
+          await txn.rawUpdate(
+            '''
+            UPDATE outbox_evidencias
+            SET estado = 'SUBIENDO', intentos = intentos + 1,
+                actualizado_at = ?
+            WHERE evidencia_id = ? AND estado IN (?, ?)
+            ''',
+            [nowIso, row['id'], 'PENDIENTE', 'ERROR'],
           );
           await txn.update(
             'evidencias_locales',
@@ -1187,6 +1332,319 @@ class LocalEvidenceDatabaseService {
       orderBy: 'creado_at ASC',
     );
     return _recordsFromRows(rows);
+  }
+
+  Future<List<LocalEvidenceRecord>> allEvidence() async {
+    final accountId = await _requiredAccountId();
+    final db = await database;
+    final rows = await db.query(
+      'evidencias_locales',
+      where: 'account_id = ?',
+      whereArgs: [accountId],
+      orderBy: 'creado_at DESC',
+    );
+    return _recordsFromRows(rows);
+  }
+
+  Future<LocalEvidenceRecord?> evidenceRecord({
+    required String requisitionId,
+    required String evidenceId,
+  }) async {
+    final accountId = await _requiredAccountId();
+    final db = await database;
+    final rows = await db.query(
+      'evidencias_locales',
+      where: 'account_id = ? AND requisa_id = ? AND id = ?',
+      whereArgs: [accountId, requisitionId, evidenceId],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    return (await _recordsFromRows(rows)).single;
+  }
+
+  Future<int> thumbnailBytes() async {
+    final accountId = await _requiredAccountId();
+    final db = await database;
+    final image = await db.rawQuery(
+      'SELECT COALESCE(SUM(byte_length), 0) AS bytes '
+      'FROM image_thumbnail_cache WHERE account_id = ?',
+      [accountId],
+    );
+    final video = await db.rawQuery(
+      'SELECT COALESCE(SUM(byte_length), 0) AS bytes '
+      'FROM video_thumbnail_cache WHERE account_id = ?',
+      [accountId],
+    );
+    return (image.single['bytes'] as int? ?? 0) +
+        (video.single['bytes'] as int? ?? 0);
+  }
+
+  Future<void> saveStorageReceipt({
+    required String requisitionId,
+    required String evidenceId,
+    required String receiptId,
+    required String msFileId,
+    required String ciphertextSha256,
+    required int ciphertextByteLength,
+    required DateTime confirmedAt,
+    required String custodyEventHash,
+  }) async {
+    final accountId = await _requiredAccountId();
+    final db = await database;
+    await db.insert(
+      'evidence_storage_receipts',
+      {
+        'account_id': accountId,
+        'evidence_id': evidenceId,
+        'requisition_id': requisitionId,
+        'receipt_id': receiptId,
+        'ms_file_id': msFileId,
+        'ciphertext_sha256': ciphertextSha256,
+        'ciphertext_byte_length': ciphertextByteLength,
+        'confirmed_at': confirmedAt.toUtc().toIso8601String(),
+        'custody_event_hash': custodyEventHash,
+        'checked_at': DateTime.now().toUtc().toIso8601String(),
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<bool> attachVerifiedRemoteFileIdToDownloadedEvidence({
+    required String requisitionId,
+    required String evidenceId,
+    required String msFileId,
+  }) async {
+    final accountId = await _requiredAccountId();
+    final db = await database;
+    final rows = await db.query(
+      'evidencias_locales',
+      columns: ['ms_archivo_id'],
+      where:
+          'account_id = ? AND requisa_id = ? AND id = ? '
+          "AND estado = 'SINCRONIZADA' AND copy_origin = 'REMOTE_DOWNLOAD'",
+      whereArgs: [accountId, requisitionId, evidenceId],
+      limit: 1,
+    );
+    if (rows.isEmpty) return false;
+    final currentFileId = (rows.single['ms_archivo_id'] as String?)?.trim();
+    if (currentFileId != null && currentFileId.isNotEmpty) {
+      return currentFileId == msFileId;
+    }
+    final changed = await db.update(
+      'evidencias_locales',
+      {
+        'ms_archivo_id': msFileId,
+        'actualizado_at': DateTime.now().toUtc().toIso8601String(),
+      },
+      where:
+          'account_id = ? AND requisa_id = ? AND id = ? '
+          "AND estado = 'SINCRONIZADA' AND copy_origin = 'REMOTE_DOWNLOAD' "
+          'AND ms_archivo_id IS NULL',
+      whereArgs: [accountId, requisitionId, evidenceId],
+    );
+    return changed == 1;
+  }
+
+  Future<EvidenceStorageReceipt?> storageReceipt({
+    required String requisitionId,
+    required String evidenceId,
+  }) async {
+    final accountId = await _requiredAccountId();
+    final db = await database;
+    final rows = await db.query(
+      'evidence_storage_receipts',
+      where: 'account_id = ? AND requisition_id = ? AND evidence_id = ?',
+      whereArgs: [accountId, requisitionId, evidenceId],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    final row = rows.single;
+    final confirmedAt = DateTime.tryParse(row['confirmed_at'] as String? ?? '');
+    if (confirmedAt == null) return null;
+    return EvidenceStorageReceipt(
+      receiptId: row['receipt_id']! as String,
+      requisitionId: row['requisition_id']! as String,
+      evidenceId: row['evidence_id']! as String,
+      msFileId: row['ms_file_id']! as String,
+      ciphertextSha256: row['ciphertext_sha256']! as String,
+      ciphertextByteLength: row['ciphertext_byte_length']! as int,
+      confirmedAt: confirmedAt,
+      custodyEventHash: row['custody_event_hash']! as String,
+    );
+  }
+
+  Future<bool> canDiscardNeverSyncedEvidence({
+    required String requisitionId,
+    required String evidenceId,
+  }) async {
+    final accountId = await _requiredAccountId();
+    final db = await database;
+    final rows = await db.query(
+      'evidencias_locales',
+      columns: ['estado', 'ms_archivo_id'],
+      where: 'account_id = ? AND id = ? AND requisa_id = ?',
+      whereArgs: [accountId, evidenceId, requisitionId],
+      limit: 1,
+    );
+    if (rows.isEmpty) return false;
+    final record = rows.single;
+    final state = (record['estado'] as String? ?? '').toUpperCase();
+    final msFileId = (record['ms_archivo_id'] as String?)?.trim();
+    if (state == 'SINCRONIZADA' || (msFileId?.isNotEmpty ?? false)) {
+      return false;
+    }
+    final outboxRows = await db.query(
+      'outbox_evidencias',
+      columns: ['estado', 'intentos'],
+      where: 'evidencia_id = ?',
+      whereArgs: [evidenceId],
+      limit: 1,
+    );
+    if (outboxRows.isEmpty) return false;
+    final outbox = outboxRows.single;
+    final outboxState = (outbox['estado'] as String? ?? '').toUpperCase();
+    final attempts = (outbox['intentos'] as num?)?.toInt() ?? 0;
+    if (outboxState != 'PENDIENTE' || attempts != 0) return false;
+    final reservations = await db.query(
+      'storage_reservations',
+      columns: ['id'],
+      where: 'evidence_id = ? AND expires_at > ?',
+      whereArgs: [evidenceId, DateTime.now().millisecondsSinceEpoch],
+      limit: 1,
+    );
+    return reservations.isEmpty;
+  }
+
+  /// Descarta únicamente evidencias nuevas que nunca llegaron al sincronizador.
+  /// La validación se repite bajo el mismo lock que serializa las subidas.
+  Future<bool> discardNeverSyncedEvidence({
+    required String requisitionId,
+    required String evidenceId,
+  }) async {
+    final accountId = await _requiredAccountId();
+    final documentsPath = Platform.isIOS ? await getDatabasesPath() : null;
+    return withSyncLock(() async {
+      if (!await canDiscardNeverSyncedEvidence(
+        requisitionId: requisitionId,
+        evidenceId: evidenceId,
+      )) {
+        throw StateError(
+          'Esta evidencia ya pudo iniciar una sincronización. Reintenta o elimínala desde el detalle cuando tengas conexión.',
+        );
+      }
+      final db = await database;
+      final rows = await db.query(
+        'evidencias_locales',
+        where: 'account_id = ? AND id = ? AND requisa_id = ?',
+        whereArgs: [accountId, evidenceId, requisitionId],
+        limit: 1,
+      );
+      if (rows.isEmpty) return false;
+      final record = _recordFromRow(rows.single, documentsPath);
+      final encryptedFile = File(record.encryptedPath);
+      final backup = File('${record.encryptedPath}.backup');
+      if (await backup.exists()) {
+        throw StateError(
+          'La evidencia está siendo recuperada. Inténtalo de nuevo.',
+        );
+      }
+      if (await encryptedFile.exists()) await encryptedFile.rename(backup.path);
+      try {
+        await db.transaction((txn) async {
+          await txn.delete(
+            'outbox_evidencias',
+            where: 'evidencia_id = ?',
+            whereArgs: [evidenceId],
+          );
+          await txn.delete(
+            'image_thumbnail_cache',
+            where: 'account_id = ? AND cache_key = ?',
+            whereArgs: [accountId, evidenceId],
+          );
+          await txn.delete(
+            'video_thumbnail_cache',
+            where: 'account_id = ? AND cache_key = ?',
+            whereArgs: [accountId, evidenceId],
+          );
+          await txn.delete(
+            'evidencias_locales',
+            where: 'account_id = ? AND id = ? AND requisa_id = ?',
+            whereArgs: [accountId, evidenceId, requisitionId],
+          );
+        });
+      } catch (_) {
+        if (await backup.exists() && !await encryptedFile.exists()) {
+          await backup.rename(encryptedFile.path);
+        }
+        rethrow;
+      }
+      if (await backup.exists()) {
+        try {
+          await backup.delete();
+        } on FileSystemException {
+          // La reconciliación posterior retirará el backup huérfano.
+        }
+      }
+      return true;
+    });
+  }
+
+  Future<void> markLocalCopyEvicted({
+    required String requisitionId,
+    required String evidenceId,
+  }) async {
+    final accountId = await _requiredAccountId();
+    final db = await database;
+    await db.update(
+      'evidencias_locales',
+      {
+        'local_copy_state': 'REMOTE_ONLY',
+        'actualizado_at': DateTime.now().toUtc().toIso8601String(),
+      },
+      where:
+          'account_id = ? AND requisa_id = ? AND id = ? '
+          "AND estado = 'SINCRONIZADA'",
+      whereArgs: [accountId, requisitionId, evidenceId],
+    );
+  }
+
+  Future<bool> markLocalCopyEvicting({
+    required String requisitionId,
+    required String evidenceId,
+  }) async {
+    final accountId = await _requiredAccountId();
+    final db = await database;
+    final changed = await db.update(
+      'evidencias_locales',
+      {
+        'local_copy_state': 'EVICTING',
+        'actualizado_at': DateTime.now().toUtc().toIso8601String(),
+      },
+      where:
+          'account_id = ? AND requisa_id = ? AND id = ? '
+          "AND estado = 'SINCRONIZADA' AND local_copy_state = 'PRESENT'",
+      whereArgs: [accountId, requisitionId, evidenceId],
+    );
+    return changed == 1;
+  }
+
+  Future<void> markLocalCopyPresent({
+    required String requisitionId,
+    required String evidenceId,
+  }) async {
+    final accountId = await _requiredAccountId();
+    final db = await database;
+    await db.update(
+      'evidencias_locales',
+      {
+        'local_copy_state': 'PRESENT',
+        'actualizado_at': DateTime.now().toUtc().toIso8601String(),
+      },
+      where:
+          'account_id = ? AND requisa_id = ? AND id = ? '
+          "AND local_copy_state = 'EVICTING'",
+      whereArgs: [accountId, requisitionId, evidenceId],
+    );
   }
 
   /// Pausa toda la outbox no confirmada de una requisa. La evidencia permanece
@@ -1349,7 +1807,7 @@ class LocalEvidenceDatabaseService {
       final changed = await txn.rawUpdate(
         '''
         UPDATE outbox_evidencias
-        SET estado = 'ERROR', intentos = intentos + 1,
+        SET estado = 'ERROR',
             ultimo_error = ?, reintento_automatico = ?, actualizado_at = ?
         WHERE evidencia_id = ? AND estado <> 'SINCRONIZADA'
         ''',
@@ -1648,6 +2106,8 @@ final class LocalEvidenceRecord {
     this.subjectPersonIds = const [],
     this.msFileId,
     this.displayName,
+    this.localCopyState = 'PRESENT',
+    this.copyOrigin = 'LOCAL_ACQUISITION',
   });
 
   factory LocalEvidenceRecord.fromMap(Map<String, Object?> map) {
@@ -1682,6 +2142,8 @@ final class LocalEvidenceRecord {
         map['sujeto_person_ids'] as String?,
       ),
       msFileId: map['ms_archivo_id'] as String?,
+      localCopyState: map['local_copy_state'] as String? ?? 'PRESENT',
+      copyOrigin: map['copy_origin'] as String? ?? 'LOCAL_ACQUISITION',
     );
   }
 
@@ -1711,6 +2173,8 @@ final class LocalEvidenceRecord {
   final Map<String, dynamic>? metadata;
   final List<int> subjectPersonIds;
   final String? msFileId;
+  final String localCopyState;
+  final String copyOrigin;
 
   Map<String, Object?> toMap() => {
     'id': id,
@@ -1733,6 +2197,8 @@ final class LocalEvidenceRecord {
     'version_clave': keyVersion,
     'estado': state,
     'ms_archivo_id': msFileId,
+    'local_copy_state': localCopyState,
+    'copy_origin': copyOrigin,
     'ruta_origen': sourcePath,
     'creado_origen_at': sourceCreatedAt?.toUtc().toIso8601String(),
     'metadata_json': metadata == null ? null : jsonEncode(metadata),

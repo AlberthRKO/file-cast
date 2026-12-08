@@ -5,6 +5,7 @@ import 'package:file_cast/domain/models/evidence_upload_progress.dart';
 import 'package:file_cast/domain/models/requisition.dart';
 import 'package:file_cast/domain/models/requisition_creation.dart';
 import 'package:file_cast/domain/models/requisition_detail.dart';
+import 'package:file_cast/domain/models/evidence_storage.dart';
 import 'package:file_cast/domain/entities/user_entity.dart';
 import 'package:file_cast/domain/errors/requisition_access_revoked_exception.dart';
 import 'package:file_cast/domain/policies/inspector_authorization_policy.dart';
@@ -12,6 +13,7 @@ import 'package:file_cast/domain/repositories/requisition_creation_repository.da
 import 'package:file_cast/domain/repositories/connectivity_repository.dart';
 import 'package:file_cast/domain/repositories/requisition_detail_repository.dart';
 import 'package:file_cast/domain/repositories/requisition_repository.dart';
+import 'package:file_cast/domain/repositories/evidence_storage_repository.dart';
 import 'package:file_cast/domain/services/evidence_preview_service.dart';
 import 'package:flutter/foundation.dart';
 
@@ -43,6 +45,7 @@ class RequisitionDetailViewModel extends ChangeNotifier {
     required RequisitionRepository requisitionRepository,
     required RequisitionCreationRepository creationRepository,
     required EvidencePreviewService previewService,
+    required EvidenceStorageRepository storageRepository,
     required ConnectivityRepository connectivity,
     required this.requisitionId,
     String? currentActorId,
@@ -53,6 +56,7 @@ class RequisitionDetailViewModel extends ChangeNotifier {
        _requisitionRepository = requisitionRepository,
        _creationRepository = creationRepository,
        _previewService = previewService,
+       _storageRepository = storageRepository,
        _connectivity = connectivity,
        _currentActorId = currentActorId,
        _currentActorName = currentActorName,
@@ -66,6 +70,27 @@ class RequisitionDetailViewModel extends ChangeNotifier {
   final RequisitionRepository _requisitionRepository;
   final RequisitionCreationRepository _creationRepository;
   final EvidencePreviewService _previewService;
+  final EvidenceStorageRepository _storageRepository;
+  EvidenceStorageSummary? _storageSummary;
+  EvidenceStorageSummary? get storageSummary => _storageSummary;
+
+  Future<void> refreshStorage() async {
+    if (_disposed) return;
+    try {
+      _storageSummary = await _storageRepository.summary(
+        requisitionId: requisitionId,
+      );
+      if (!_disposed) notifyListeners();
+    } on Object {
+      // El detalle conserva sus evidencias aunque la medición falle.
+    }
+  }
+
+  Future<void> localCopyChanged() async {
+    await _reloadSilently();
+    await refreshStorage();
+  }
+
   final ConnectivityRepository _connectivity;
   InspectorAuthorizationPolicy _authorization;
   String? _currentActorId;
@@ -531,6 +556,7 @@ class RequisitionDetailViewModel extends ChangeNotifier {
     if (!_disposed) notifyListeners();
     try {
       _detail = await _repository.getDetail(requisitionId);
+      unawaited(refreshStorage());
       _updateUploadStatusPolling();
       _phase = RequisitionDetailPhase.content;
       _clearUploadStateWhenNoPendingEvidence();
@@ -785,6 +811,7 @@ class RequisitionDetailViewModel extends ChangeNotifier {
       // cambien sin esperar otra petición. Luego se reconcilia en segundo
       // plano todo el detalle con la fuente remota.
       await _reloadSilently();
+      await refreshStorage();
       if (synchronized > 0) {
         unawaited(_refreshRemoteAfterUpload());
       }
@@ -1023,6 +1050,7 @@ class RequisitionDetailViewModel extends ChangeNotifier {
         _errorMessage = _offlineSyncError;
       }
       await _reloadSilently();
+      await refreshStorage();
     } catch (error) {
       _offlineSyncError = _messageFromError(
         error,
@@ -1140,6 +1168,7 @@ class RequisitionDetailViewModel extends ChangeNotifier {
           scope: EvidenceOfflineSyncScope.selectedEvidence,
         );
         await _reloadSilently();
+        await refreshStorage();
       } catch (error) {
         throw StateError(
           _messageFromError(
@@ -1152,6 +1181,13 @@ class RequisitionDetailViewModel extends ChangeNotifier {
         await progressSubscription?.cancel();
       }
       if (result.hasFailures) {
+        if (result.quotaExceeded) {
+          return _previewService.prepare(
+            evidenceForPreview,
+            administrativeReason: normalizedAdministrativeReason,
+            onProgress: onProgress,
+          );
+        }
         final reason = result.errors.isEmpty
             ? 'No se pudo descargar la evidencia.'
             : result.errors.first;

@@ -45,7 +45,7 @@ class UsbPlugin(private val context: Context, private val flutterEngine: Flutter
         private const val ACTION_USB_PERMISSION = "com.fiscalia.file_cast.USB_PERMISSION"
         private const val FLAG_VIDEO_CONFIG = Long.MIN_VALUE
         private const val RECORDING_START_TIMEOUT_MS = 20_000L
-        private const val MIN_FREE_SPACE_BYTES = 64L * 1024 * 1024
+        private const val MIN_FREE_SPACE_BYTES = 256L * 1024 * 1024
         private const val MAX_TRANSFER_BATCH_FILES = 200
         private const val MAX_PREVIEW_FILE_BYTES = 256L * 1024 * 1024
     }
@@ -1271,7 +1271,7 @@ class UsbPlugin(private val context: Context, private val flutterEngine: Flutter
         val sessionId = call.argument<String>("sessionId") ?: "unknown"
         try {
             val directory = evidenceDirectory(requisitionId, sessionId)
-            requireEvidenceStorageCapacity(directory)
+            requireEvidenceStorageCapacity(directory, 32L * 1024L * 1024L)
             val file = File(directory, "grabacion-${System.currentTimeMillis()}.mp4")
             synchronized(recorderLock) {
                 if (recorder != null || pendingRecordingStartResult != null) {
@@ -1470,6 +1470,9 @@ class UsbPlugin(private val context: Context, private val flutterEngine: Flutter
                 while (System.currentTimeMillis() < deadline) {
                     val chunk = stream.dataQueue.poll(500, TimeUnit.MILLISECONDS)
                     if (chunk != null) {
+                        if ((file.parentFile?.usableSpace ?: 0L) < MIN_FREE_SPACE_BYTES + chunk.size) {
+                            throw IllegalStateException("No hay espacio suficiente para completar la captura. Libera espacio e inténtalo nuevamente.")
+                        }
                         output.write(chunk)
                         digest.update(chunk)
                         total += chunk.size
@@ -2333,7 +2336,7 @@ class UsbPlugin(private val context: Context, private val flutterEngine: Flutter
         val sessionId = call.argument<String>("sessionId") ?: "unknown"
         try {
             val directory = evidenceDirectory(requisitionId, sessionId)
-            requireEvidenceStorageCapacity(directory)
+            requireEvidenceStorageCapacity(directory, 32L * 1024L * 1024L)
             synchronized(state.recorderLock) {
                 if (state.recorder != null || state.pendingRecordingStartResult != null) {
                     throw IllegalStateException("Ya existe una grabación activa")

@@ -265,6 +265,13 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.3.9"
+  evidence_storage_platform:
+    dependency: "direct main"
+    description:
+      path: "third_party/evidence_storage_platform"
+      relative: true
+    source: path
+    version: "0.1.0"
   expandable:
     dependency: "direct main"
     description:

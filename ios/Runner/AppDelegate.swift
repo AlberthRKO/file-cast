@@ -110,6 +110,9 @@ final class EvidencePhotoLibraryPickerPlugin: NSObject, FlutterPlugin, PHPickerV
     }
 
     let group = DispatchGroup()
+    let copyLock = NSLock()
+    var inFlightBytes: Int64 = 0
+    var storageFailure = false
     var copied = Array<[String: Any]?>(repeating: nil, count: selections.count)
     var failed = false
     for (index, selection) in selections.enumerated() {
@@ -144,6 +147,28 @@ final class EvidencePhotoLibraryPickerPlugin: NSObject, FlutterPlugin, PHPickerV
             isDirectory: false
           )
           do {
+            let sourceAttributes = try FileManager.default.attributesOfItem(atPath: temporary.path)
+            let expectedBytes = (sourceAttributes[.size] as? NSNumber)?.int64Value ?? 0
+            guard expectedBytes > 0 else { throw NSError(domain: "EvidencePicker", code: 1) }
+            copyLock.lock()
+            let available = (try? directory.resourceValues(
+              forKeys: [.volumeAvailableCapacityForImportantUsageKey]
+            ))?.volumeAvailableCapacityForImportantUsage ?? 0
+            let canCopy = available - inFlightBytes >= expectedBytes + 256 * 1024 * 1024
+            if canCopy {
+              inFlightBytes += expectedBytes
+            } else {
+              storageFailure = true
+            }
+            copyLock.unlock()
+            guard canCopy else {
+              throw NSError(domain: "EvidencePickerStorage", code: 1)
+            }
+            defer {
+              copyLock.lock()
+              inFlightBytes -= expectedBytes
+              copyLock.unlock()
+            }
             try FileManager.default.copyItem(at: temporary, to: destination)
             let attributes = try FileManager.default.attributesOfItem(atPath: destination.path)
             let byteLength = (attributes[.size] as? NSNumber)?.intValue ?? 0
@@ -160,6 +185,13 @@ final class EvidencePhotoLibraryPickerPlugin: NSObject, FlutterPlugin, PHPickerV
               item?["contentCapturedAtMilliseconds"] = Int64(capturedAt.timeIntervalSince1970 * 1000)
             }
           } catch {
+            let storageError = error as NSError
+            if storageError.domain == NSCocoaErrorDomain &&
+              storageError.code == NSFileWriteOutOfSpaceError {
+              copyLock.lock()
+              storageFailure = true
+              copyLock.unlock()
+            }
             try? FileManager.default.removeItem(at: destination)
           }
         }
@@ -182,8 +214,10 @@ final class EvidencePhotoLibraryPickerPlugin: NSObject, FlutterPlugin, PHPickerV
           }
         }
         finish(FlutterError(
-          code: "PICKER_IMPORT",
-          message: "No se pudieron preparar todas las fotos y videos seleccionados.",
+          code: storageFailure ? "PICKER_STORAGE" : "PICKER_IMPORT",
+          message: storageFailure
+            ? "No hay espacio suficiente para importar estas evidencias. Libera espacio e inténtalo nuevamente."
+            : "No se pudieron preparar todas las fotos y videos seleccionados.",
           details: nil
         ))
         return

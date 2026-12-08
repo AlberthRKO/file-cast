@@ -12,12 +12,14 @@ class SettingsActionsSheet extends StatelessWidget {
     required this.themeController,
     required this.onClose,
     required this.onLogout,
+    required this.onOpenStorage,
     super.key,
   });
 
   final ThemeController themeController;
   final VoidCallback onClose;
   final Future<void> Function() onLogout;
+  final VoidCallback onOpenStorage;
 
   @override
   Widget build(BuildContext context) {
@@ -83,7 +85,7 @@ class SettingsActionsSheet extends StatelessWidget {
                                         ?.copyWith(fontWeight: FontWeight.w700),
                                   ),
                                   Text(
-                                    'Ajusta la apariencia y tu sesión.',
+                                    'Ajusta la apariencia, el almacenamiento y tu sesión.',
                                     style: theme.textTheme.bodySmall?.copyWith(
                                       color: scheme.onSurfaceVariant,
                                     ),
@@ -134,6 +136,36 @@ class SettingsActionsSheet extends StatelessWidget {
                             value: themeController.darkMode,
                             onChanged: themeController.onChange,
                           ),
+                        ),
+                        const SizedBox(height: AppSpace.l),
+                        Text(
+                          'ALMACENAMIENTO',
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            color: scheme.primary,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 1,
+                          ),
+                        ),
+                        const SizedBox(height: AppSpace.s),
+                        ListTile(
+                          tileColor: theme.scaffoldBackgroundColor,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(AppRadius.m),
+                          ),
+                          leading: SvgPicture.asset(
+                            'assets/images/icons/files.svg',
+                            width: AppSize.iconM,
+                            colorFilter: ColorFilter.mode(
+                              scheme.primary,
+                              BlendMode.srcIn,
+                            ),
+                          ),
+                          title: const Text('Gestionar copias locales'),
+                          subtitle: const Text(
+                            'Consulta el espacio y libera copias confirmadas.',
+                          ),
+                          trailing: const Icon(Icons.chevron_right),
+                          onTap: onOpenStorage,
                         ),
                         const SizedBox(height: AppSpace.l),
                         OutlinedButton.icon(

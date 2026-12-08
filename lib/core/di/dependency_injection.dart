@@ -11,6 +11,8 @@ import 'package:file_cast/data/repositories/acquisition_repository_impl.dart';
 import 'package:file_cast/data/repositories/connectivity_repository_impl.dart';
 import 'package:file_cast/data/repositories/offline_first_requisition_repository.dart';
 import 'package:file_cast/data/repositories/remote_requisition_detail_repository.dart';
+import 'package:file_cast/data/repositories/evidence_storage_repository_impl.dart';
+import 'package:file_cast/data/services/device_storage_service.dart';
 import 'package:file_cast/data/repositories/requisition_creation_repository_impl.dart';
 import 'package:file_cast/data/services/requisition_creation_service.dart';
 import 'package:file_cast/data/services/android_acquisition_platform_service.dart';
@@ -40,6 +42,7 @@ import 'package:file_cast/domain/repositories/acquisition_repository.dart';
 import 'package:file_cast/domain/repositories/connectivity_repository.dart';
 import 'package:file_cast/domain/repositories/requisition_creation_repository.dart';
 import 'package:file_cast/domain/repositories/requisition_detail_repository.dart';
+import 'package:file_cast/domain/repositories/evidence_storage_repository.dart';
 import 'package:file_cast/domain/repositories/requisition_repository.dart';
 import 'package:file_cast/domain/policies/inspector_authorization_policy.dart';
 import 'package:file_cast/domain/services/evidence_decryption_service.dart';
@@ -78,6 +81,10 @@ class DependencyInjection {
       ProxyProvider<SecureStorageService, LocalEvidenceDatabaseService>(
         update: (_, storage, previous) =>
             previous ?? LocalEvidenceDatabaseService(storage: storage),
+      ),
+      ProxyProvider<LocalEvidenceDatabaseService, DeviceStorageService>(
+        update: (_, database, previous) =>
+            previous ?? DeviceStorageService(database: database),
       ),
       Provider<Connectivity>(create: (_) => Connectivity()),
       Provider<InternetChecker>(
@@ -218,6 +225,22 @@ class DependencyInjection {
           return service;
         },
       ),
+      ProxyProvider4<
+        DeviceStorageService,
+        LocalEvidenceDatabaseService,
+        RequisitionDetailService,
+        EvidenceKeyExchangeService,
+        EvidenceStorageRepository
+      >(
+        update: (_, device, database, detailService, keyExchange, previous) =>
+            previous ??
+            EvidenceStorageRepositoryImpl(
+              device: device,
+              database: database,
+              detailService: detailService,
+              keyExchange: keyExchange,
+            ),
+      ),
       ProxyProvider5<
         RequisitionService,
         RequisitionDetailService,
@@ -281,14 +304,16 @@ class DependencyInjection {
         EvidenceKeyExchangeService,
         EvidencePreviewService
       >(
-        update: (_, http, crypto, documentPreview, keyExchange, previous) =>
-            previous ??
-            RemoteEvidencePreviewService(
-              http: http,
-              crypto: crypto,
-              keyExchange: keyExchange,
-              documentPreview: documentPreview,
-            ),
+        update:
+            (context, http, crypto, documentPreview, keyExchange, previous) =>
+                previous ??
+                RemoteEvidencePreviewService(
+                  http: http,
+                  crypto: crypto,
+                  keyExchange: keyExchange,
+                  documentPreview: documentPreview,
+                  storage: context.read<DeviceStorageService>(),
+                ),
       ),
       Provider<LocationService>(create: (_) => const LocationService()),
       ProxyProvider<AuthSessionController, EvidenceSyncService>(
@@ -304,6 +329,7 @@ class DependencyInjection {
                 backgroundScheduler: context
                     .read<EvidenceBackgroundSyncService>(),
                 connectivity: context.read<ConnectivityRepository>(),
+                evidenceStorage: context.read<EvidenceStorageRepository>(),
               );
           final authorization = InspectorAuthorizationPolicy.fromUser(
             session.user,
@@ -316,24 +342,22 @@ class DependencyInjection {
           return service;
         },
       ),
-      ProxyProvider6<
+      ProxyProvider5<
         Http,
         LocalEvidenceDatabaseService,
         EvidenceCryptoService,
         EvidenceKeyExchangeService,
-        LocalNotificationService,
-        EvidenceBackgroundSyncService,
+        EvidenceStorageRepository,
         EvidenceOfflineSyncService
       >(
         update:
             (
-              _,
+              context,
               http,
               database,
               crypto,
               keyExchange,
-              notifications,
-              backgroundScheduler,
+              evidenceStorage,
               previous,
             ) =>
                 previous ??
@@ -342,8 +366,11 @@ class DependencyInjection {
                   database: database,
                   crypto: crypto,
                   keyExchange: keyExchange,
-                  notifications: notifications,
-                  backgroundScheduler: backgroundScheduler,
+                  storage: context.read<DeviceStorageService>(),
+                  storageRepository: evidenceStorage,
+                  notifications: context.read<LocalNotificationService>(),
+                  backgroundScheduler: context
+                      .read<EvidenceBackgroundSyncService>(),
                 ),
       ),
       ProxyProvider<AuthSessionController, RequisitionDetailRepository>(
@@ -360,6 +387,7 @@ class DependencyInjection {
                   connectivity: context.read<ConnectivityRepository>(),
                   offlineSyncService: context
                       .read<EvidenceOfflineSyncService>(),
+                  storage: context.read<DeviceStorageService>(),
                 );
           final authorization = InspectorAuthorizationPolicy.fromUser(
             session.user,

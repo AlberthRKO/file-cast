@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:file_cast/data/services/evidence_crypto_service.dart';
+import 'package:file_cast/data/services/device_storage_service.dart';
 import 'package:file_cast/data/services/evidence_picker_service.dart';
 import 'package:file_cast/data/services/evidence_key_exchange_service.dart';
 import 'package:file_cast/data/services/evidence_offline_sync_service.dart';
@@ -27,6 +28,7 @@ class RemoteRequisitionDetailRepository implements RequisitionDetailRepository {
     EvidenceSyncService? syncService,
     EvidenceKeyExchangeService? keyExchange,
     EvidenceOfflineSyncService? offlineSyncService,
+    DeviceStorageService storage = const DeviceStorageService(),
     required ConnectivityRepository connectivity,
   }) : _detailService = detailService,
        _pickerService = pickerService ?? EvidencePickerService(),
@@ -35,7 +37,8 @@ class RemoteRequisitionDetailRepository implements RequisitionDetailRepository {
        _syncService = syncService,
        _keyExchange = keyExchange,
        _connectivity = connectivity,
-       _offlineSyncService = offlineSyncService {
+       _offlineSyncService = offlineSyncService,
+       _storage = storage {
     _syncChangesSubscription = syncService?.changes.listen(
       _onEvidenceSyncChanged,
     );
@@ -62,6 +65,7 @@ class RemoteRequisitionDetailRepository implements RequisitionDetailRepository {
   final EvidenceSyncService? _syncService;
   final EvidenceKeyExchangeService? _keyExchange;
   final EvidenceOfflineSyncService? _offlineSyncService;
+  final DeviceStorageService _storage;
   final ConnectivityRepository _connectivity;
   late final StreamSubscription<String>? _syncChangesSubscription;
   final StreamController<String> _changesController =
@@ -1064,54 +1068,61 @@ class RemoteRequisitionDetailRepository implements RequisitionDetailRepository {
     final sourcePath = draft.preserveSource
         ? '${path}.filecast-staging-${DateTime.now().microsecondsSinceEpoch}'
         : path;
-    if (draft.preserveSource) await File(path).copy(sourcePath);
-    late final EncryptedEvidenceLocal encrypted;
+    final reservation = await _storage.reserveAdditionalBytes(
+      draft.byteLength * (draft.preserveSource ? 3 : 2),
+    );
     try {
-      encrypted = await crypto.encryptEvidence(
-        evidenceId: evidenceId,
-        inputPath: sourcePath,
-        originalName: draft.name,
-        mimeType: draft.mimeType ?? 'application/octet-stream',
-      );
-    } catch (_) {
-      if (draft.preserveSource) {
-        try {
-          await File(sourcePath).delete();
-        } on FileSystemException {
-          // El staging se limpiará con el almacenamiento temporal del sistema.
+      if (draft.preserveSource) await File(path).copy(sourcePath);
+      late final EncryptedEvidenceLocal encrypted;
+      try {
+        encrypted = await crypto.encryptEvidence(
+          evidenceId: evidenceId,
+          inputPath: sourcePath,
+          originalName: draft.name,
+          mimeType: draft.mimeType ?? 'application/octet-stream',
+        );
+      } catch (_) {
+        if (draft.preserveSource) {
+          try {
+            await File(sourcePath).delete();
+          } on FileSystemException {
+            // El staging se limpiará con el almacenamiento temporal del sistema.
+          }
         }
+        rethrow;
       }
-      rethrow;
+      final encryptedPath = await _persistEncryptedFile(
+        evidenceId: evidenceId,
+        encrypted: encrypted,
+      );
+      return ImportedEvidenceDraft(
+        name: encrypted.name,
+        type: draft.type,
+        sizeLabel: _formatSize(encrypted.byteLength),
+        byteLength: encrypted.byteLength,
+        localPath: encryptedPath,
+        sha256: encrypted.sha256,
+        sourcePath: draft.sourcePath,
+        capturedAt: draft.capturedAt,
+        sourceCreatedAt: draft.sourceCreatedAt,
+        metadata: draft.metadata,
+        sessionId: draft.sessionId,
+        mimeType: encrypted.mimeType,
+        acquisitionMethod: draft.acquisitionMethod,
+        encrypted: true,
+        encryptionAlgorithm: encrypted.encryptionAlgorithm,
+        encryptionVersion: encrypted.encryptionVersion,
+        plaintextByteLength: encrypted.plaintextByteLength,
+        plaintextSha256: encrypted.plaintextSha256,
+        aadHash: encrypted.aadHash,
+        wrappedKey: encrypted.wrappedKey,
+        keyVersion: encrypted.keyVersion,
+        subjectPersonIds: draft.subjectPersonIds,
+        preserveSource: false,
+      );
+    } finally {
+      await reservation.release();
     }
-    final encryptedPath = await _persistEncryptedFile(
-      evidenceId: evidenceId,
-      encrypted: encrypted,
-    );
-    return ImportedEvidenceDraft(
-      name: encrypted.name,
-      type: draft.type,
-      sizeLabel: _formatSize(encrypted.byteLength),
-      byteLength: encrypted.byteLength,
-      localPath: encryptedPath,
-      sha256: encrypted.sha256,
-      sourcePath: draft.sourcePath,
-      capturedAt: draft.capturedAt,
-      sourceCreatedAt: draft.sourceCreatedAt,
-      metadata: draft.metadata,
-      sessionId: draft.sessionId,
-      mimeType: encrypted.mimeType,
-      acquisitionMethod: draft.acquisitionMethod,
-      encrypted: true,
-      encryptionAlgorithm: encrypted.encryptionAlgorithm,
-      encryptionVersion: encrypted.encryptionVersion,
-      plaintextByteLength: encrypted.plaintextByteLength,
-      plaintextSha256: encrypted.plaintextSha256,
-      aadHash: encrypted.aadHash,
-      wrappedKey: encrypted.wrappedKey,
-      keyVersion: encrypted.keyVersion,
-      subjectPersonIds: draft.subjectPersonIds,
-      preserveSource: false,
-    );
   }
 
   Future<String> _persistEncryptedFile({
@@ -1130,6 +1141,7 @@ class RemoteRequisitionDetailRepository implements RequisitionDetailRepository {
     try {
       await source.rename(destinationPath);
     } on FileSystemException {
+      await _storage.requireAdditionalBytes(encrypted.byteLength);
       final staging = File('$destinationPath.part');
       try {
         if (await staging.exists()) await staging.delete();
