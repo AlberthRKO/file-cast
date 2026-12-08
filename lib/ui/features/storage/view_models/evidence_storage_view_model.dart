@@ -1,5 +1,5 @@
+import 'package:file_cast/domain/models/evidence_storage.dart';
 import 'package:file_cast/domain/repositories/evidence_storage_repository.dart';
-import 'package:file_cast/domain/models/requisition_detail.dart';
 import 'package:file_cast/ui/features/storage/view_models/evidence_storage_state.dart';
 import 'package:flutter/foundation.dart';
 
@@ -16,7 +16,7 @@ class EvidenceStorageViewModel extends ChangeNotifier {
   Map<String, String> _requisitionReferences = const {};
   Set<String> _discardablePendingIds = const {};
   Set<String> _uploadedCopiesWithCachedReceipt = const {};
-  Map<String, RequisitionEvidenceType> _evidenceTypes = const {};
+  Map<String, EvidenceStorageThumbnailData> _thumbnailData = const {};
 
   String requisitionReferenceFor(String id) =>
       _requisitionReferences[id] ??
@@ -28,8 +28,8 @@ class EvidenceStorageViewModel extends ChangeNotifier {
   bool canReleaseUploadedCopy(String evidenceId) =>
       _uploadedCopiesWithCachedReceipt.contains(evidenceId);
 
-  RequisitionEvidenceType evidenceTypeFor(String evidenceId) =>
-      _evidenceTypes[evidenceId] ?? RequisitionEvidenceType.other;
+  EvidenceStorageThumbnailData? thumbnailDataFor(String evidenceId) =>
+      _thumbnailData[evidenceId];
 
   bool _disposed = false;
 
@@ -46,7 +46,7 @@ class EvidenceStorageViewModel extends ChangeNotifier {
     try {
       final summaryFuture = _repository.summary(requisitionId: requisitionId);
       final copiesFuture = _repository.copies(requisitionId: requisitionId);
-      final evidenceTypesFuture = _repository.evidenceTypes(
+      final thumbnailDataFuture = _repository.thumbnailData(
         requisitionId: requisitionId,
       );
       final referencesFuture = _repository.requisitionReferences(
@@ -60,7 +60,7 @@ class EvidenceStorageViewModel extends ChangeNotifier {
       );
       final summary = await summaryFuture;
       final copies = await copiesFuture;
-      _evidenceTypes = await evidenceTypesFuture;
+      _thumbnailData = await thumbnailDataFuture;
       _requisitionReferences = await referencesFuture;
       _discardablePendingIds = await discardableFuture;
       _uploadedCopiesWithCachedReceipt = await releasableFuture;

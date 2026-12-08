@@ -1,10 +1,9 @@
 import 'package:file_cast/domain/models/evidence_storage.dart';
-import 'package:file_cast/domain/models/requisition_detail.dart';
 
 abstract interface class EvidenceStorageRepository {
   Future<EvidenceStorageSummary> summary({String? requisitionId});
   Future<List<EvidenceStorageCopy>> copies({String? requisitionId});
-  Future<Map<String, RequisitionEvidenceType>> evidenceTypes({
+  Future<Map<String, EvidenceStorageThumbnailData>> thumbnailData({
     String? requisitionId,
   });
   Future<Map<String, String>> requisitionReferences({String? requisitionId});

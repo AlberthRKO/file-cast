@@ -1,3 +1,4 @@
+import 'package:file_cast/domain/models/requisition_detail.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 
 part 'evidence_storage.freezed.dart';
@@ -53,4 +54,25 @@ abstract class EvidenceStorageReceipt with _$EvidenceStorageReceipt {
     required DateTime confirmedAt,
     required String custodyEventHash,
   }) = _EvidenceStorageReceipt;
+}
+
+/// Metadata used by the shared encrypted media preview widgets.
+final class EvidenceStorageThumbnailData {
+  const EvidenceStorageThumbnailData({
+    required this.evidenceId,
+    required this.encryptedPath,
+    required this.fileName,
+    required this.type,
+    required this.wrappedKey,
+    required this.plaintextSha256,
+    required this.plaintextByteLength,
+  });
+
+  final String evidenceId;
+  final String encryptedPath;
+  final String fileName;
+  final RequisitionEvidenceType type;
+  final String wrappedKey;
+  final String plaintextSha256;
+  final int plaintextByteLength;
 }

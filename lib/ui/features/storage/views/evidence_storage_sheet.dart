@@ -3,9 +3,14 @@ import 'dart:math' as math;
 import 'package:file_cast/domain/models/evidence_storage.dart';
 import 'package:file_cast/domain/models/requisition_detail.dart';
 import 'package:file_cast/domain/repositories/evidence_storage_repository.dart';
+import 'package:file_cast/domain/services/evidence_decryption_service.dart';
+import 'package:file_cast/domain/services/evidence_image_thumbnail_service.dart';
+import 'package:file_cast/domain/services/evidence_video_thumbnail_service.dart';
 import 'package:file_cast/ui/core/feedback/app_feedback.dart';
 import 'package:file_cast/ui/core/theme/layout_tokens.dart';
 import 'package:file_cast/ui/core/widgets/app_modal_bottom_sheet.dart';
+import 'package:file_cast/ui/core/widgets/evidence_thumbnail.dart';
+import 'package:file_cast/ui/core/widgets/evidence_video_thumbnail.dart';
 import 'package:file_cast/ui/features/storage/view_models/evidence_storage_view_model.dart';
 import 'package:file_cast/ui/features/storage/widgets/automatic_offline_storage_card.dart';
 import 'package:file_cast/ui/features/storage/widgets/storage_capacity_meter.dart';
@@ -37,12 +42,18 @@ class EvidenceStorageSheet extends StatelessWidget {
       requisitionId: requisitionId,
       requisitionReference: requisitionReference,
       onReleased: onReleased,
+      imageThumbnailService: context.read<EvidenceImageThumbnailService>(),
+      videoThumbnailService: context.read<EvidenceVideoThumbnailService>(),
+      decryptionService: context.read<EvidenceDecryptionService>(),
     ),
   );
 }
 
 class _StorageSheetContent extends StatelessWidget {
   const _StorageSheetContent({
+    required this.imageThumbnailService,
+    required this.videoThumbnailService,
+    required this.decryptionService,
     this.requisitionId,
     this.requisitionReference,
     this.onReleased,
@@ -51,6 +62,9 @@ class _StorageSheetContent extends StatelessWidget {
   final String? requisitionId;
   final String? requisitionReference;
   final VoidCallback? onReleased;
+  final EvidenceImageThumbnailService imageThumbnailService;
+  final EvidenceVideoThumbnailService videoThumbnailService;
+  final EvidenceDecryptionService decryptionService;
 
   @override
   Widget build(BuildContext context) {
@@ -177,9 +191,14 @@ class _StorageSheetContent extends StatelessWidget {
                                               copy.requisitionId,
                                             )
                                           : null,
-                                      evidenceType: viewModel.evidenceTypeFor(
+                                      thumbnailData: viewModel.thumbnailDataFor(
                                         copy.evidenceId,
                                       ),
+                                      imageThumbnailService:
+                                          imageThumbnailService,
+                                      videoThumbnailService:
+                                          videoThumbnailService,
+                                      decryptionService: decryptionService,
                                       isSelected: state.selectedIds.contains(
                                         copy.evidenceId,
                                       ),
@@ -450,7 +469,7 @@ class _StorageOverview extends StatelessWidget {
                     if (value.requisitionOfflineBytes > 0)
                       StorageSummaryMetric(
                         asset: 'contrato.svg',
-                        label: 'Esta requisa',
+                        label: 'Esta requisa:',
                         value: formatStorageBytes(
                           value.requisitionOfflineBytes,
                         ),
@@ -556,7 +575,10 @@ class _LocalCopyCard extends StatelessWidget {
   const _LocalCopyCard({
     required this.copy,
     required this.requisitionReference,
-    required this.evidenceType,
+    required this.thumbnailData,
+    required this.imageThumbnailService,
+    required this.videoThumbnailService,
+    required this.decryptionService,
     required this.isSelected,
     required this.isReleasable,
     required this.canDiscardPending,
@@ -569,7 +591,10 @@ class _LocalCopyCard extends StatelessWidget {
 
   final EvidenceStorageCopy copy;
   final String? requisitionReference;
-  final RequisitionEvidenceType evidenceType;
+  final EvidenceStorageThumbnailData? thumbnailData;
+  final EvidenceImageThumbnailService imageThumbnailService;
+  final EvidenceVideoThumbnailService videoThumbnailService;
+  final EvidenceDecryptionService decryptionService;
   final bool isSelected;
   final bool isReleasable;
   final bool canDiscardPending;
@@ -591,6 +616,7 @@ class _LocalCopyCard extends StatelessWidget {
         : isReleasable
         ? null
         : 'Subida sin verificar';
+    final evidenceType = thumbnailData?.type ?? RequisitionEvidenceType.other;
     final iconAsset = switch (evidenceType) {
       RequisitionEvidenceType.image => 'gallery.svg',
       RequisitionEvidenceType.video => 'video.svg',
@@ -631,21 +657,13 @@ class _LocalCopyCard extends StatelessWidget {
             ),
             child: Row(
               children: [
-                Container(
-                  width: AppSize.minTouchTarget,
-                  height: AppSize.minTouchTarget,
-                  padding: const EdgeInsets.all(AppSpace.s),
-                  decoration: BoxDecoration(
-                    color:
-                        (copy.pendingUpload ? scheme.tertiary : scheme.primary)
-                            .withValues(alpha: .11),
-                    borderRadius: BorderRadius.circular(AppRadius.s),
-                  ),
-                  child: SvgPicture.asset(
-                    'assets/images/icons/$iconAsset',
-                    colorFilter: ColorFilter.mode(
-                      copy.pendingUpload ? scheme.tertiary : scheme.primary,
-                      BlendMode.srcIn,
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(AppRadius.s),
+                  child: ColoredBox(
+                    color: scheme.primary.withValues(alpha: .14),
+                    child: SizedBox.square(
+                      dimension: AppSize.minTouchTarget,
+                      child: _thumbnail(context, iconAsset),
                     ),
                   ),
                 ),
@@ -658,13 +676,12 @@ class _LocalCopyCard extends StatelessWidget {
                         copy.name,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
+                        style: theme.textTheme.labelLarge?.copyWith(
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
-                      const SizedBox(height: AppSpace.xs),
                       if (requisitionReference != null) ...[
-                        const SizedBox(height: AppSpace.xxs),
+                        const SizedBox(height: AppSpace.xs),
                         Text(
                           requisitionReference!,
                           maxLines: 1,
@@ -796,6 +813,43 @@ class _LocalCopyCard extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  Widget _thumbnail(BuildContext context, String iconAsset) {
+    final scheme = Theme.of(context).colorScheme;
+    final fallback = Padding(
+      padding: const EdgeInsets.all(AppSpace.m - AppSpace.s),
+      child: SvgPicture.asset(
+        'assets/images/icons/$iconAsset',
+        colorFilter: ColorFilter.mode(scheme.primary, BlendMode.srcIn),
+      ),
+    );
+    final data = thumbnailData;
+    if (data == null || data.wrappedKey.trim().isEmpty) return fallback;
+
+    return switch (data.type) {
+      RequisitionEvidenceType.image => EvidenceThumbnail(
+        localPath: data.encryptedPath,
+        evidenceId: data.evidenceId,
+        wrappedKey: data.wrappedKey,
+        plaintextSha256: data.plaintextSha256,
+        plaintextByteLength: data.plaintextByteLength,
+        thumbnailService: imageThumbnailService,
+        fallback: fallback,
+      ),
+      RequisitionEvidenceType.video => EvidenceVideoThumbnail(
+        localPath: data.encryptedPath,
+        evidenceId: data.evidenceId,
+        fileName: data.fileName,
+        wrappedKey: data.wrappedKey,
+        plaintextSha256: data.plaintextSha256,
+        plaintextByteLength: data.plaintextByteLength,
+        decryptionService: decryptionService,
+        thumbnailService: videoThumbnailService,
+        fallback: fallback,
+      ),
+      _ => fallback,
+    };
   }
 }
 

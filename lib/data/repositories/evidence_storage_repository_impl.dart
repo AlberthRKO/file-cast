@@ -257,7 +257,7 @@ class EvidenceStorageRepositoryImpl implements EvidenceStorageRepository {
   }
 
   @override
-  Future<Map<String, RequisitionEvidenceType>> evidenceTypes({
+  Future<Map<String, EvidenceStorageThumbnailData>> thumbnailData({
     String? requisitionId,
   }) async {
     final records = requisitionId == null
@@ -265,13 +265,21 @@ class EvidenceStorageRepositoryImpl implements EvidenceStorageRepository {
         : await _database.forRequisition(requisitionId);
     return Map.unmodifiable({
       for (final record in records)
-        record.id: switch (record.type.toUpperCase()) {
-          'IMAGE' => RequisitionEvidenceType.image,
-          'VIDEO' => RequisitionEvidenceType.video,
-          'AUDIO' => RequisitionEvidenceType.audio,
-          'DOCUMENT' => RequisitionEvidenceType.document,
-          _ => RequisitionEvidenceType.other,
-        },
+        record.id: EvidenceStorageThumbnailData(
+          evidenceId: record.id,
+          encryptedPath: record.encryptedPath,
+          fileName: record.originalName,
+          type: switch (record.type.toUpperCase()) {
+            'IMAGE' => RequisitionEvidenceType.image,
+            'VIDEO' => RequisitionEvidenceType.video,
+            'AUDIO' => RequisitionEvidenceType.audio,
+            'DOCUMENT' => RequisitionEvidenceType.document,
+            _ => RequisitionEvidenceType.other,
+          },
+          wrappedKey: record.wrappedKey,
+          plaintextSha256: record.plaintextSha256,
+          plaintextByteLength: record.plaintextByteLength,
+        ),
     });
   }
 

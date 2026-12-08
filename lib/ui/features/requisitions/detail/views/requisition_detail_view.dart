@@ -8,10 +8,10 @@ import 'package:file_cast/domain/models/requisition.dart';
 import 'package:file_cast/domain/models/requisition_creation.dart';
 import 'package:file_cast/domain/models/requisition_detail.dart';
 import 'package:file_cast/domain/repositories/connectivity_repository.dart';
+import 'package:file_cast/domain/repositories/evidence_storage_repository.dart';
 import 'package:file_cast/domain/repositories/requisition_creation_repository.dart';
 import 'package:file_cast/domain/repositories/requisition_detail_repository.dart';
 import 'package:file_cast/domain/repositories/requisition_repository.dart';
-import 'package:file_cast/domain/repositories/evidence_storage_repository.dart';
 import 'package:file_cast/domain/services/audio_playback_service.dart';
 import 'package:file_cast/domain/services/evidence_decryption_service.dart';
 import 'package:file_cast/domain/services/evidence_image_thumbnail_service.dart';
@@ -30,8 +30,8 @@ import 'package:file_cast/ui/core/widgets/evidence_thumbnail.dart';
 import 'package:file_cast/ui/core/widgets/evidence_video_thumbnail.dart';
 import 'package:file_cast/ui/features/auth/session/auth_session_controller.dart';
 import 'package:file_cast/ui/features/requisitions/detail/view_models/requisition_detail_view_model.dart';
-import 'package:file_cast/ui/features/requisitions/detail/widgets/case_detail_sheet.dart';
 import 'package:file_cast/ui/features/requisitions/detail/widgets/administrative_evidence_access_reason_sheet.dart';
+import 'package:file_cast/ui/features/requisitions/detail/widgets/case_detail_sheet.dart';
 import 'package:file_cast/ui/features/requisitions/detail/widgets/evidence_information_sheet.dart';
 import 'package:file_cast/ui/features/requisitions/detail/widgets/import_evidence_preview_dialog.dart';
 import 'package:file_cast/ui/features/requisitions/detail/widgets/participant_role_dropdown.dart';
@@ -3078,8 +3078,6 @@ class _EvidenceSection extends StatelessWidget {
     required this.summary,
     required this.onShowAll,
     required this.decryptionService,
-    this.showThumbnails = true,
-    this.showEncryptedThumbnails = true,
     required this.onOpenEvidence,
     required this.onInfoEvidence,
     required this.canDeleteEvidence,
@@ -3092,6 +3090,8 @@ class _EvidenceSection extends StatelessWidget {
     required this.onRenameEvidence,
     required this.onAnchorEvidence,
     required this.showSubjectInfo,
+    this.showThumbnails = true,
+    this.showEncryptedThumbnails = true,
   });
 
   final EvidenceCategorySummary summary;
@@ -3201,8 +3201,8 @@ class _EvidencePreview extends StatelessWidget {
   const _EvidencePreview({
     required this.evidence,
     required this.decryptionService,
-    this.showThumbnails = true,
     required this.onOpen,
+    this.showThumbnails = true,
     this.showEncryptedThumbnail = true,
     this.onDelete,
     this.onUpload,
@@ -3322,7 +3322,7 @@ class _EvidencePreview extends StatelessWidget {
                 children: [
                   Text(
                     evidence.effectiveName,
-                    maxLines: 1,
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.labelLarge?.copyWith(
                       fontWeight: FontWeight.w600,
@@ -3605,8 +3605,6 @@ class _AllEvidenceSheet extends StatelessWidget {
     required this.subtitle,
     required this.evidence,
     required this.decryptionService,
-    this.showThumbnails = true,
-    this.showEncryptedThumbnails = true,
     required this.onOpenEvidence,
     required this.onInfoEvidence,
     required this.canDeleteEvidence,
@@ -3619,6 +3617,8 @@ class _AllEvidenceSheet extends StatelessWidget {
     required this.onRenameEvidence,
     required this.onAnchorEvidence,
     required this.showSubjectInfo,
+    this.showThumbnails = true,
+    this.showEncryptedThumbnails = true,
     this.storageKey,
     this.onUploadPending,
     this.canUploadPending = false,
