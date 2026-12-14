@@ -49,7 +49,7 @@ La lista mantiene el launcher visual del FAB porque pertenece a `requisitions/li
 3. Al buscar un CUD exacto, el caso se muestra directamente en la tarjeta y permite cambiar la selección.
 4. En modo CUD, el ViewModel busca contra `POST /api/v1/file-cast/casos/por-cud` con `{ "cud": "..." }`.
 5. En modo persona, el ViewModel busca contra `POST /api/v1/file-cast/persona/buscar` por CI.
-6. El operador confirma fecha/hora, referencia/dirección y ubicación desde el formulario, sin abrir un modal de captura.
+6. El formulario no muestra fecha ni hora. Al presionar **Iniciar requisa**, el ViewModel obtiene la fecha y hora actuales y las envía con la creación. El operador confirma referencia/dirección y ubicación sin abrir un modal de captura.
 7. `createDraft` envía la requisa al endpoint remoto, emite el `requisitionId` devuelto por el backend, cierra el sheet una sola vez y abre el detalle de la requisa.
 
 ## Reglas de arquitectura

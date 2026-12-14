@@ -69,6 +69,10 @@ class RequisitionTable extends StatelessWidget {
                     child: Text('FECHA Y HORA', style: headerStyle),
                   ),
                   Expanded(
+                    flex: 2,
+                    child: Text('ÚLTIMA ACTUALIZACIÓN', style: headerStyle),
+                  ),
+                  Expanded(
                     flex: 4,
                     child: Text('IDENTIFICACIÓN', style: headerStyle),
                   ),
@@ -204,6 +208,17 @@ class _RequisitionTableRow extends StatelessWidget {
                 DateFormat(
                   'dd/MM/yyyy – HH:mm',
                 ).format(requisition.registeredAt),
+                style: theme.textTheme.bodySmall,
+              ),
+            ),
+            Expanded(
+              flex: 2,
+              child: Text(
+                requisition.updatedAt == null
+                    ? 'Sin dato'
+                    : DateFormat(
+                        'dd/MM/yyyy – HH:mm',
+                      ).format(requisition.updatedAt!),
                 style: theme.textTheme.bodySmall,
               ),
             ),

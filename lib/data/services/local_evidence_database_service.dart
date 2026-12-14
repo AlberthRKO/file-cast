@@ -114,7 +114,7 @@ class LocalEvidenceDatabaseService {
       return await openDatabase(
         path,
         password: key,
-        version: 15,
+        version: 16,
         onCreate: (db, _) async {
           await db.execute('''
             CREATE TABLE evidencias_locales (
@@ -283,6 +283,14 @@ class LocalEvidenceDatabaseService {
             await _createStorageReceiptTable(db);
           }
           if (oldVersion < 15) await _createStorageReservationsTable(db);
+          if (oldVersion < 16) {
+            await _ensureColumn(
+              db,
+              table: 'requisition_list_cache',
+              column: 'updated_at',
+              definition: 'TEXT',
+            );
+          }
         },
       );
     } on Object catch (error, stackTrace) {
@@ -301,6 +309,7 @@ class LocalEvidenceDatabaseService {
         requisition_id TEXT NOT NULL,
         case_name TEXT NOT NULL,
         registered_at TEXT NOT NULL,
+        updated_at TEXT,
         status TEXT NOT NULL,
         image_count INTEGER NOT NULL,
         video_count INTEGER NOT NULL,
@@ -708,7 +717,7 @@ class LocalEvidenceDatabaseService {
       'requisition_list_cache',
       where: 'account_id = ?',
       whereArgs: [accountId],
-      orderBy: 'registered_at DESC',
+      orderBy: 'COALESCE(updated_at, registered_at) DESC',
     );
     return rows
         .map(LocalRequisitionCacheRecord.fromMap)
@@ -1960,6 +1969,7 @@ final class LocalRequisitionCacheRecord {
     required this.id,
     required this.caseName,
     required this.registeredAt,
+    this.updatedAt,
     required this.status,
     required this.imageCount,
     required this.videoCount,
@@ -1977,6 +1987,9 @@ final class LocalRequisitionCacheRecord {
       id: map['requisition_id']! as String,
       caseName: map['case_name']! as String,
       registeredAt: DateTime.parse(map['registered_at']! as String).toLocal(),
+      updatedAt: map['updated_at'] == null
+          ? null
+          : DateTime.parse(map['updated_at']! as String).toLocal(),
       status: map['status']! as String,
       imageCount: (map['image_count']! as num).toInt(),
       videoCount: (map['video_count']! as num).toInt(),
@@ -1993,6 +2006,7 @@ final class LocalRequisitionCacheRecord {
   final String id;
   final String caseName;
   final DateTime registeredAt;
+  final DateTime? updatedAt;
   final String status;
   final int imageCount;
   final int videoCount;
@@ -2012,6 +2026,7 @@ final class LocalRequisitionCacheRecord {
     'requisition_id': id,
     'case_name': caseName,
     'registered_at': registeredAt.toUtc().toIso8601String(),
+    'updated_at': updatedAt?.toUtc().toIso8601String(),
     'status': status,
     'image_count': imageCount,
     'video_count': videoCount,

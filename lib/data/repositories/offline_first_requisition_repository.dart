@@ -329,6 +329,7 @@ class OfflineFirstRequisitionRepository implements RequisitionRepository {
       id: item.id,
       caseName: item.caseName,
       registeredAt: item.registeredAt,
+      updatedAt: item.updatedAt,
       status: item.status.name,
       imageCount: item.imageEvidenceCount,
       videoCount: item.videoEvidenceCount,
@@ -442,6 +443,7 @@ class OfflineFirstRequisitionRepository implements RequisitionRepository {
     id: record.id,
     caseName: record.caseName,
     registeredAt: record.registeredAt,
+    updatedAt: record.updatedAt,
     status: RequisitionStatus.values.firstWhere(
       (value) => value.name == record.status,
       orElse: () => RequisitionStatus.draft,

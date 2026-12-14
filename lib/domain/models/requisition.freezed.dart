@@ -14,7 +14,7 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$Requisition {
 
- String get id; String get caseName; DateTime get registeredAt; RequisitionStatus get status; int get imageEvidenceCount; int get videoEvidenceCount; bool get isSynchronized; String? get cud; String? get subjectName;
+ String get id; String get caseName; DateTime get registeredAt; DateTime? get updatedAt; RequisitionStatus get status; int get imageEvidenceCount; int get videoEvidenceCount; bool get isSynchronized; String? get cud; String? get subjectName;
 /// Create a copy of Requisition
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -25,16 +25,16 @@ $RequisitionCopyWith<Requisition> get copyWith => _$RequisitionCopyWithImpl<Requ
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is Requisition&&(identical(other.id, id) || other.id == id)&&(identical(other.caseName, caseName) || other.caseName == caseName)&&(identical(other.registeredAt, registeredAt) || other.registeredAt == registeredAt)&&(identical(other.status, status) || other.status == status)&&(identical(other.imageEvidenceCount, imageEvidenceCount) || other.imageEvidenceCount == imageEvidenceCount)&&(identical(other.videoEvidenceCount, videoEvidenceCount) || other.videoEvidenceCount == videoEvidenceCount)&&(identical(other.isSynchronized, isSynchronized) || other.isSynchronized == isSynchronized)&&(identical(other.cud, cud) || other.cud == cud)&&(identical(other.subjectName, subjectName) || other.subjectName == subjectName));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is Requisition&&(identical(other.id, id) || other.id == id)&&(identical(other.caseName, caseName) || other.caseName == caseName)&&(identical(other.registeredAt, registeredAt) || other.registeredAt == registeredAt)&&(identical(other.updatedAt, updatedAt) || other.updatedAt == updatedAt)&&(identical(other.status, status) || other.status == status)&&(identical(other.imageEvidenceCount, imageEvidenceCount) || other.imageEvidenceCount == imageEvidenceCount)&&(identical(other.videoEvidenceCount, videoEvidenceCount) || other.videoEvidenceCount == videoEvidenceCount)&&(identical(other.isSynchronized, isSynchronized) || other.isSynchronized == isSynchronized)&&(identical(other.cud, cud) || other.cud == cud)&&(identical(other.subjectName, subjectName) || other.subjectName == subjectName));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,id,caseName,registeredAt,status,imageEvidenceCount,videoEvidenceCount,isSynchronized,cud,subjectName);
+int get hashCode => Object.hash(runtimeType,id,caseName,registeredAt,updatedAt,status,imageEvidenceCount,videoEvidenceCount,isSynchronized,cud,subjectName);
 
 @override
 String toString() {
-  return 'Requisition(id: $id, caseName: $caseName, registeredAt: $registeredAt, status: $status, imageEvidenceCount: $imageEvidenceCount, videoEvidenceCount: $videoEvidenceCount, isSynchronized: $isSynchronized, cud: $cud, subjectName: $subjectName)';
+  return 'Requisition(id: $id, caseName: $caseName, registeredAt: $registeredAt, updatedAt: $updatedAt, status: $status, imageEvidenceCount: $imageEvidenceCount, videoEvidenceCount: $videoEvidenceCount, isSynchronized: $isSynchronized, cud: $cud, subjectName: $subjectName)';
 }
 
 
@@ -45,7 +45,7 @@ abstract mixin class $RequisitionCopyWith<$Res>  {
   factory $RequisitionCopyWith(Requisition value, $Res Function(Requisition) _then) = _$RequisitionCopyWithImpl;
 @useResult
 $Res call({
- String id, String caseName, DateTime registeredAt, RequisitionStatus status, int imageEvidenceCount, int videoEvidenceCount, bool isSynchronized, String? cud, String? subjectName
+ String id, String caseName, DateTime registeredAt, DateTime? updatedAt, RequisitionStatus status, int imageEvidenceCount, int videoEvidenceCount, bool isSynchronized, String? cud, String? subjectName
 });
 
 
@@ -62,12 +62,13 @@ class _$RequisitionCopyWithImpl<$Res>
 
 /// Create a copy of Requisition
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? caseName = null,Object? registeredAt = null,Object? status = null,Object? imageEvidenceCount = null,Object? videoEvidenceCount = null,Object? isSynchronized = null,Object? cud = freezed,Object? subjectName = freezed,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? caseName = null,Object? registeredAt = null,Object? updatedAt = freezed,Object? status = null,Object? imageEvidenceCount = null,Object? videoEvidenceCount = null,Object? isSynchronized = null,Object? cud = freezed,Object? subjectName = freezed,}) {
   return _then(_self.copyWith(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as String,caseName: null == caseName ? _self.caseName : caseName // ignore: cast_nullable_to_non_nullable
 as String,registeredAt: null == registeredAt ? _self.registeredAt : registeredAt // ignore: cast_nullable_to_non_nullable
-as DateTime,status: null == status ? _self.status : status // ignore: cast_nullable_to_non_nullable
+as DateTime,updatedAt: freezed == updatedAt ? _self.updatedAt : updatedAt // ignore: cast_nullable_to_non_nullable
+as DateTime?,status: null == status ? _self.status : status // ignore: cast_nullable_to_non_nullable
 as RequisitionStatus,imageEvidenceCount: null == imageEvidenceCount ? _self.imageEvidenceCount : imageEvidenceCount // ignore: cast_nullable_to_non_nullable
 as int,videoEvidenceCount: null == videoEvidenceCount ? _self.videoEvidenceCount : videoEvidenceCount // ignore: cast_nullable_to_non_nullable
 as int,isSynchronized: null == isSynchronized ? _self.isSynchronized : isSynchronized // ignore: cast_nullable_to_non_nullable
@@ -158,10 +159,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String caseName,  DateTime registeredAt,  RequisitionStatus status,  int imageEvidenceCount,  int videoEvidenceCount,  bool isSynchronized,  String? cud,  String? subjectName)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String caseName,  DateTime registeredAt,  DateTime? updatedAt,  RequisitionStatus status,  int imageEvidenceCount,  int videoEvidenceCount,  bool isSynchronized,  String? cud,  String? subjectName)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _Requisition() when $default != null:
-return $default(_that.id,_that.caseName,_that.registeredAt,_that.status,_that.imageEvidenceCount,_that.videoEvidenceCount,_that.isSynchronized,_that.cud,_that.subjectName);case _:
+return $default(_that.id,_that.caseName,_that.registeredAt,_that.updatedAt,_that.status,_that.imageEvidenceCount,_that.videoEvidenceCount,_that.isSynchronized,_that.cud,_that.subjectName);case _:
   return orElse();
 
 }
@@ -179,10 +180,10 @@ return $default(_that.id,_that.caseName,_that.registeredAt,_that.status,_that.im
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String caseName,  DateTime registeredAt,  RequisitionStatus status,  int imageEvidenceCount,  int videoEvidenceCount,  bool isSynchronized,  String? cud,  String? subjectName)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String caseName,  DateTime registeredAt,  DateTime? updatedAt,  RequisitionStatus status,  int imageEvidenceCount,  int videoEvidenceCount,  bool isSynchronized,  String? cud,  String? subjectName)  $default,) {final _that = this;
 switch (_that) {
 case _Requisition():
-return $default(_that.id,_that.caseName,_that.registeredAt,_that.status,_that.imageEvidenceCount,_that.videoEvidenceCount,_that.isSynchronized,_that.cud,_that.subjectName);case _:
+return $default(_that.id,_that.caseName,_that.registeredAt,_that.updatedAt,_that.status,_that.imageEvidenceCount,_that.videoEvidenceCount,_that.isSynchronized,_that.cud,_that.subjectName);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -199,10 +200,10 @@ return $default(_that.id,_that.caseName,_that.registeredAt,_that.status,_that.im
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String caseName,  DateTime registeredAt,  RequisitionStatus status,  int imageEvidenceCount,  int videoEvidenceCount,  bool isSynchronized,  String? cud,  String? subjectName)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String caseName,  DateTime registeredAt,  DateTime? updatedAt,  RequisitionStatus status,  int imageEvidenceCount,  int videoEvidenceCount,  bool isSynchronized,  String? cud,  String? subjectName)?  $default,) {final _that = this;
 switch (_that) {
 case _Requisition() when $default != null:
-return $default(_that.id,_that.caseName,_that.registeredAt,_that.status,_that.imageEvidenceCount,_that.videoEvidenceCount,_that.isSynchronized,_that.cud,_that.subjectName);case _:
+return $default(_that.id,_that.caseName,_that.registeredAt,_that.updatedAt,_that.status,_that.imageEvidenceCount,_that.videoEvidenceCount,_that.isSynchronized,_that.cud,_that.subjectName);case _:
   return null;
 
 }
@@ -214,12 +215,13 @@ return $default(_that.id,_that.caseName,_that.registeredAt,_that.status,_that.im
 
 
 class _Requisition implements Requisition {
-  const _Requisition({required this.id, required this.caseName, required this.registeredAt, required this.status, required this.imageEvidenceCount, required this.videoEvidenceCount, required this.isSynchronized, this.cud, this.subjectName});
+  const _Requisition({required this.id, required this.caseName, required this.registeredAt, this.updatedAt, required this.status, required this.imageEvidenceCount, required this.videoEvidenceCount, required this.isSynchronized, this.cud, this.subjectName});
   
 
 @override final  String id;
 @override final  String caseName;
 @override final  DateTime registeredAt;
+@override final  DateTime? updatedAt;
 @override final  RequisitionStatus status;
 @override final  int imageEvidenceCount;
 @override final  int videoEvidenceCount;
@@ -237,16 +239,16 @@ _$RequisitionCopyWith<_Requisition> get copyWith => __$RequisitionCopyWithImpl<_
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _Requisition&&(identical(other.id, id) || other.id == id)&&(identical(other.caseName, caseName) || other.caseName == caseName)&&(identical(other.registeredAt, registeredAt) || other.registeredAt == registeredAt)&&(identical(other.status, status) || other.status == status)&&(identical(other.imageEvidenceCount, imageEvidenceCount) || other.imageEvidenceCount == imageEvidenceCount)&&(identical(other.videoEvidenceCount, videoEvidenceCount) || other.videoEvidenceCount == videoEvidenceCount)&&(identical(other.isSynchronized, isSynchronized) || other.isSynchronized == isSynchronized)&&(identical(other.cud, cud) || other.cud == cud)&&(identical(other.subjectName, subjectName) || other.subjectName == subjectName));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is _Requisition&&(identical(other.id, id) || other.id == id)&&(identical(other.caseName, caseName) || other.caseName == caseName)&&(identical(other.registeredAt, registeredAt) || other.registeredAt == registeredAt)&&(identical(other.updatedAt, updatedAt) || other.updatedAt == updatedAt)&&(identical(other.status, status) || other.status == status)&&(identical(other.imageEvidenceCount, imageEvidenceCount) || other.imageEvidenceCount == imageEvidenceCount)&&(identical(other.videoEvidenceCount, videoEvidenceCount) || other.videoEvidenceCount == videoEvidenceCount)&&(identical(other.isSynchronized, isSynchronized) || other.isSynchronized == isSynchronized)&&(identical(other.cud, cud) || other.cud == cud)&&(identical(other.subjectName, subjectName) || other.subjectName == subjectName));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,id,caseName,registeredAt,status,imageEvidenceCount,videoEvidenceCount,isSynchronized,cud,subjectName);
+int get hashCode => Object.hash(runtimeType,id,caseName,registeredAt,updatedAt,status,imageEvidenceCount,videoEvidenceCount,isSynchronized,cud,subjectName);
 
 @override
 String toString() {
-  return 'Requisition(id: $id, caseName: $caseName, registeredAt: $registeredAt, status: $status, imageEvidenceCount: $imageEvidenceCount, videoEvidenceCount: $videoEvidenceCount, isSynchronized: $isSynchronized, cud: $cud, subjectName: $subjectName)';
+  return 'Requisition(id: $id, caseName: $caseName, registeredAt: $registeredAt, updatedAt: $updatedAt, status: $status, imageEvidenceCount: $imageEvidenceCount, videoEvidenceCount: $videoEvidenceCount, isSynchronized: $isSynchronized, cud: $cud, subjectName: $subjectName)';
 }
 
 
@@ -257,7 +259,7 @@ abstract mixin class _$RequisitionCopyWith<$Res> implements $RequisitionCopyWith
   factory _$RequisitionCopyWith(_Requisition value, $Res Function(_Requisition) _then) = __$RequisitionCopyWithImpl;
 @override @useResult
 $Res call({
- String id, String caseName, DateTime registeredAt, RequisitionStatus status, int imageEvidenceCount, int videoEvidenceCount, bool isSynchronized, String? cud, String? subjectName
+ String id, String caseName, DateTime registeredAt, DateTime? updatedAt, RequisitionStatus status, int imageEvidenceCount, int videoEvidenceCount, bool isSynchronized, String? cud, String? subjectName
 });
 
 
@@ -274,12 +276,13 @@ class __$RequisitionCopyWithImpl<$Res>
 
 /// Create a copy of Requisition
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? caseName = null,Object? registeredAt = null,Object? status = null,Object? imageEvidenceCount = null,Object? videoEvidenceCount = null,Object? isSynchronized = null,Object? cud = freezed,Object? subjectName = freezed,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? caseName = null,Object? registeredAt = null,Object? updatedAt = freezed,Object? status = null,Object? imageEvidenceCount = null,Object? videoEvidenceCount = null,Object? isSynchronized = null,Object? cud = freezed,Object? subjectName = freezed,}) {
   return _then(_Requisition(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as String,caseName: null == caseName ? _self.caseName : caseName // ignore: cast_nullable_to_non_nullable
 as String,registeredAt: null == registeredAt ? _self.registeredAt : registeredAt // ignore: cast_nullable_to_non_nullable
-as DateTime,status: null == status ? _self.status : status // ignore: cast_nullable_to_non_nullable
+as DateTime,updatedAt: freezed == updatedAt ? _self.updatedAt : updatedAt // ignore: cast_nullable_to_non_nullable
+as DateTime?,status: null == status ? _self.status : status // ignore: cast_nullable_to_non_nullable
 as RequisitionStatus,imageEvidenceCount: null == imageEvidenceCount ? _self.imageEvidenceCount : imageEvidenceCount // ignore: cast_nullable_to_non_nullable
 as int,videoEvidenceCount: null == videoEvidenceCount ? _self.videoEvidenceCount : videoEvidenceCount // ignore: cast_nullable_to_non_nullable
 as int,isSynchronized: null == isSynchronized ? _self.isSynchronized : isSynchronized // ignore: cast_nullable_to_non_nullable

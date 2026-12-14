@@ -12,7 +12,6 @@ import 'package:file_cast/ui/features/requisitions/widgets/requisition_search_in
 import 'package:file_cast/ui/features/requisitions/widgets/requisition_section_card.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
-import 'package:intl/intl.dart';
 
 class CreateRequisitionForm extends StatefulWidget {
   const CreateRequisitionForm({
@@ -107,7 +106,6 @@ class _CreateRequisitionFormState extends State<CreateRequisitionForm> {
               const SizedBox(height: AppSpace.m),
               _ProcedureSection(
                 state: state,
-                onDateChanged: widget.viewModel.updateProcedureAt,
                 onLocationChanged: widget.viewModel.updateLocation,
                 onLocationLabelChanged: widget.viewModel.updateLocationLabel,
                 onCaptureLocation: _captureCurrentLocation,
@@ -498,21 +496,18 @@ class _PersonLookupSection extends StatelessWidget {
 class _ProcedureSection extends StatelessWidget {
   const _ProcedureSection({
     required this.state,
-    required this.onDateChanged,
     required this.onLocationChanged,
     required this.onLocationLabelChanged,
     required this.onCaptureLocation,
   });
 
   final CreateRequisitionState state;
-  final ValueChanged<DateTime> onDateChanged;
   final ValueChanged<GeoPoint> onLocationChanged;
   final ValueChanged<String> onLocationLabelChanged;
   final Future<void> Function() onCaptureLocation;
 
   @override
   Widget build(BuildContext context) {
-    final date = state.procedureAt;
     final location = state.location;
     return RequisitionSectionCard(
       icon: Icons.history_toggle_off_rounded,
@@ -520,14 +515,6 @@ class _ProcedureSection extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const _RequiredLabel(label: 'Fecha y hora'),
-          const SizedBox(height: AppSpace.s),
-          _DateTimeField(
-            value: date,
-            errorText: state.dateError,
-            onChanged: onDateChanged,
-          ),
-          const SizedBox(height: AppSpace.m),
           const _SectionLabel(label: 'Referencia o dirección'),
           const SizedBox(height: AppSpace.s),
           TextField(
@@ -610,64 +597,6 @@ class _ProcedureSection extends StatelessWidget {
             },
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _DateTimeField extends StatelessWidget {
-  const _DateTimeField({
-    required this.value,
-    required this.errorText,
-    required this.onChanged,
-  });
-
-  final DateTime? value;
-  final String? errorText;
-  final ValueChanged<DateTime> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final text = value == null
-        ? ''
-        : DateFormat('dd/MM/yyyy, HH:mm').format(value!);
-    return TextField(
-      readOnly: true,
-      controller: TextEditingController(text: text),
-      style: Theme.of(context).textTheme.bodyLarge,
-      cursorColor: Theme.of(context).textTheme.bodyLarge?.color,
-      onTap: () async {
-        final now = value ?? DateTime.now();
-        final date = await showDatePicker(
-          context: context,
-          initialDate: now,
-          firstDate: DateTime(2020),
-          lastDate: DateTime(2035),
-        );
-        if (date == null || !context.mounted) return;
-        final time = await showTimePicker(
-          context: context,
-          initialTime: TimeOfDay.fromDateTime(now),
-        );
-        if (time == null) return;
-        onChanged(
-          DateTime(date.year, date.month, date.day, time.hour, time.minute),
-        );
-      },
-      decoration: InputDecoration(
-        labelText: 'Seleccionar fecha y hora',
-        labelStyle: Theme.of(context).textTheme.bodyLarge?.copyWith(
-          color: Theme.of(context).colorScheme.primary.withValues(alpha: .5),
-          height: 1,
-        ),
-        prefixIcon: const AppFormInputIcon(
-          asset: 'assets/images/icons/clock.svg',
-        ),
-        suffixIcon: const AppFormInputIcon(
-          asset: 'assets/images/icons/calendar.svg',
-          muted: true,
-        ),
-        errorText: errorText,
       ),
     );
   }

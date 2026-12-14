@@ -9,7 +9,6 @@ final class CreateRequisitionState {
     this.personQuery = '',
     this.personSearchPhase = AsyncPhase.initial,
     this.selectedPerson,
-    this.procedureAt,
     this.location,
     this.currentUserLocation,
     this.isCapturingLocation = false,
@@ -17,7 +16,6 @@ final class CreateRequisitionState {
     this.errorMessage,
     this.cudError,
     this.personError,
-    this.dateError,
     this.locationError,
     this.createdResult,
   });
@@ -29,7 +27,6 @@ final class CreateRequisitionState {
   final String personQuery;
   final AsyncPhase personSearchPhase;
   final PersonSummary? selectedPerson;
-  final DateTime? procedureAt;
   final GeoPoint? location;
   final GeoPoint? currentUserLocation;
   final bool isCapturingLocation;
@@ -37,7 +34,6 @@ final class CreateRequisitionState {
   final String? errorMessage;
   final String? cudError;
   final String? personError;
-  final String? dateError;
   final String? locationError;
   final CreateRequisitionResult? createdResult;
 
@@ -47,7 +43,6 @@ final class CreateRequisitionState {
       !isSubmitting &&
       createdResult == null &&
       !isCapturingLocation &&
-      procedureAt != null &&
       location != null &&
       switch (mode) {
         RequisitionRegistrationMode.existingCud => selectedCase != null,
@@ -62,7 +57,6 @@ final class CreateRequisitionState {
     String? personQuery,
     AsyncPhase? personSearchPhase,
     Object? selectedPerson = _sentinel,
-    Object? procedureAt = _sentinel,
     Object? location = _sentinel,
     Object? currentUserLocation = _sentinel,
     bool? isCapturingLocation,
@@ -70,7 +64,6 @@ final class CreateRequisitionState {
     Object? errorMessage = _sentinel,
     Object? cudError = _sentinel,
     Object? personError = _sentinel,
-    Object? dateError = _sentinel,
     Object? locationError = _sentinel,
     Object? createdResult = _sentinel,
   }) {
@@ -86,9 +79,6 @@ final class CreateRequisitionState {
       selectedPerson: selectedPerson == _sentinel
           ? this.selectedPerson
           : selectedPerson as PersonSummary?,
-      procedureAt: procedureAt == _sentinel
-          ? this.procedureAt
-          : procedureAt as DateTime?,
       location: location == _sentinel ? this.location : location as GeoPoint?,
       currentUserLocation: currentUserLocation == _sentinel
           ? this.currentUserLocation
@@ -102,7 +92,6 @@ final class CreateRequisitionState {
       personError: personError == _sentinel
           ? this.personError
           : personError as String?,
-      dateError: dateError == _sentinel ? this.dateError : dateError as String?,
       locationError: locationError == _sentinel
           ? this.locationError
           : locationError as String?,

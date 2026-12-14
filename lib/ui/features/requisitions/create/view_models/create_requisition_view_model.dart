@@ -17,7 +17,6 @@ class CreateRequisitionViewModel extends ChangeNotifier {
        _creationId = _uuid(),
        _state = CreateRequisitionState(
          mode: initialMode,
-         procedureAt: DateTime.now(),
          location: const GeoPoint(
            latitude: requisitionDefaultLatitude,
            longitude: requisitionDefaultLongitude,
@@ -141,16 +140,6 @@ class CreateRequisitionViewModel extends ChangeNotifier {
     }
   }
 
-  void updateProcedureAt(DateTime value) {
-    _emit(
-      _state.copyWith(
-        procedureAt: value,
-        dateError: null,
-        createdResult: null,
-      ),
-    );
-  }
-
   void updateLocation(GeoPoint value) {
     _emit(
       _state.copyWith(
@@ -249,22 +238,15 @@ class CreateRequisitionViewModel extends ChangeNotifier {
             _state.selectedPerson == null
         ? 'Selecciona una persona.'
         : null;
-    final dateError = _state.procedureAt == null
-        ? 'Selecciona fecha y hora.'
-        : null;
     final locationError = _state.location == null
         ? 'Captura o confirma la ubicacion GPS.'
         : null;
 
-    if (cudError != null ||
-        personError != null ||
-        dateError != null ||
-        locationError != null) {
+    if (cudError != null || personError != null || locationError != null) {
       _emit(
         _state.copyWith(
           cudError: cudError,
           personError: personError,
-          dateError: dateError,
           locationError: locationError,
           submitPhase: AsyncPhase.error,
           errorMessage: null,
@@ -282,13 +264,14 @@ class CreateRequisitionViewModel extends ChangeNotifier {
     );
 
     try {
+      final procedureAt = DateTime.now();
       final result = await _repository.createDraft(
         CreateRequisitionDraft(
           id: _creationId,
           mode: _state.mode,
           caseSummary: _state.selectedCase,
           personSummary: _state.selectedPerson,
-          procedureAt: _state.procedureAt!,
+          procedureAt: procedureAt,
           location: _state.location!,
         ),
       );

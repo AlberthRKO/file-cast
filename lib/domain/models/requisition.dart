@@ -29,6 +29,7 @@ abstract class Requisition with _$Requisition {
     required String id,
     required String caseName,
     required DateTime registeredAt,
+    DateTime? updatedAt,
     required RequisitionStatus status,
     required int imageEvidenceCount,
     required int videoEvidenceCount,

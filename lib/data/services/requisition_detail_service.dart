@@ -301,6 +301,7 @@ class RequisitionDetailService {
             _date(data['procedureAt']) ??
             _date(data['createdAt']) ??
             DateTime.fromMillisecondsSinceEpoch(0),
+        updatedAt: _date(data['updatedAt']),
         status: _status(data['status']),
         imageEvidenceCount: imageCount,
         videoEvidenceCount: videoCount,

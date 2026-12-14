@@ -362,6 +362,7 @@ class RequisitionService {
           _asDate(json['procedureAt']) ??
           _asDate(json['createdAt']) ??
           DateTime.fromMillisecondsSinceEpoch(0),
+      updatedAt: _asDate(json['updatedAt']),
       status: _statusFromApi(json['status']),
       imageEvidenceCount: _asInt(evidenceCounts['images']),
       videoEvidenceCount: _asInt(evidenceCounts['videos']),

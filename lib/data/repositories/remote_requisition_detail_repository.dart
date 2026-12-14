@@ -776,6 +776,7 @@ class RemoteRequisitionDetailRepository implements RequisitionDetailRepository {
         id: remote.requisition.id,
         caseName: remote.requisition.caseName,
         registeredAt: remote.requisition.registeredAt,
+        updatedAt: remote.requisition.updatedAt,
         status: remote.requisition.status,
         imageEvidenceCount: imageCount,
         videoEvidenceCount: videoCount,
