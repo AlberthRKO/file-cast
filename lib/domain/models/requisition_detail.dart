@@ -509,6 +509,13 @@ final class RequisitionDetail {
     return List.unmodifiable(byPersonId.values);
   }
 
+  List<RequisitionSubjectSummary> get importableSubjects {
+    if (requisition.cud?.trim().isNotEmpty != true) return const [];
+    return anchorableSubjects
+        .where((subject) => (subject.personId ?? 0) > 0)
+        .toList(growable: false);
+  }
+
   RequisitionLocation? get location {
     final lat = latitude;
     final lng = longitude;

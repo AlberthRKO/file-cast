@@ -35,6 +35,8 @@ dependencies:
   http: ^1.6.0
   intl: ^0.20.2
   image_picker: ^1.1.2
+  image_picker_android: ^0.8.13+22
+  image_picker_platform_interface: ^2.11.1
   image: 4.11.1
   just_audio: 0.10.6
   latlong2: ^0.9.1

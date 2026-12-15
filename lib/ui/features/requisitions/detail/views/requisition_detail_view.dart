@@ -551,6 +551,11 @@ class _RequisitionDetailViewState extends State<RequisitionDetailView> {
     BuildContext context,
     EvidencePickerSource source,
   ) async {
+    final personIds = await _pickImportPerson(
+      context,
+      viewModel.importableSubjects,
+    );
+    if (personIds == null || !context.mounted) return;
     final selected = await viewModel.selectEvidence(
       imagesOnly: false,
       source: source,
@@ -586,11 +591,47 @@ class _RequisitionDetailViewState extends State<RequisitionDetailView> {
         ),
       ),
     );
-    unawaited(_confirmImportInBackground(context));
+    unawaited(
+      _confirmImportInBackground(
+        context,
+        personIds.isEmpty ? null : personIds.single,
+      ),
+    );
   }
 
-  Future<void> _confirmImportInBackground(BuildContext context) async {
-    final imported = await viewModel.confirmSelectedEvidence();
+  Future<List<int>?> _pickImportPerson(
+    BuildContext context,
+    List<RequisitionSubjectSummary> people,
+  ) async {
+    if (people.isEmpty) return const [];
+    List<int> selected = const [];
+    final confirmed = await showAppModalBottomSheet<bool>(
+      context: context,
+      maxWidth: AppSize.formMaxWidth,
+      builder: (_) => CaseSubjectsSheet.fromRequisition(
+        subjects: people,
+        title: 'Sujeto de los archivos',
+        selectionEnabled: true,
+        singleSelection: true,
+        confirmLabel: 'Continuar',
+        emptySelectionLabel: 'Continuar sin sujeto',
+        onConfirm: (personIds) async {
+          selected = personIds;
+          return null;
+        },
+      ),
+    );
+    return confirmed == true ? selected : null;
+  }
+
+  Future<void> _confirmImportInBackground(
+    BuildContext context,
+    int? personId,
+  ) async {
+    final imported = await viewModel.confirmSelectedEvidence(
+      personId: personId,
+    );
+    if (!imported) await viewModel.clearSelectedEvidence();
     if (!context.mounted || imported || viewModel.errorMessage == null) return;
     await showAppErrorBottomSheet(context, viewModel.errorMessage!);
   }

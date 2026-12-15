@@ -14,6 +14,7 @@ class CaseSubjectsSheet extends StatefulWidget {
   }) : selectionEnabled = false,
        singleSelection = false,
        confirmLabel = 'Aceptar',
+       emptySelectionLabel = null,
        initialSelectedPersonIds = const {},
        onConfirm = null,
        _subjects = subjects.isNotEmpty
@@ -41,6 +42,7 @@ class CaseSubjectsSheet extends StatefulWidget {
     this.singleSelection = false,
     this.initialSelectedPersonIds = const {},
     this.confirmLabel = 'Guardar',
+    this.emptySelectionLabel,
     this.onConfirm,
     super.key,
   }) : _subjects = subjects.isNotEmpty
@@ -66,6 +68,7 @@ class CaseSubjectsSheet extends StatefulWidget {
   final bool singleSelection;
   final Set<int> initialSelectedPersonIds;
   final String confirmLabel;
+  final String? emptySelectionLabel;
   final Future<String?> Function(List<int> personIds)? onConfirm;
 
   @override
@@ -237,13 +240,24 @@ class _CaseSubjectsSheetState extends State<CaseSubjectsSheet> {
                                   : () => Navigator.of(context).pop(),
                               child: const Text('Cancelar'),
                             ),
+                            if (widget.emptySelectionLabel case final label?)
+                              OutlinedButton(
+                                onPressed: _isConfirming
+                                    ? null
+                                    : () => _confirm(const []),
+                                child: Text(label),
+                              ),
                             FilledButton.icon(
                               onPressed:
                                   _isConfirming ||
                                       (widget.singleSelection &&
                                           _selectedPersonIds.isEmpty)
                                   ? null
-                                  : _confirm,
+                                  : () => _confirm(
+                                      _selectedPersonIds.toList(
+                                        growable: false,
+                                      ),
+                                    ),
                               icon: _isConfirming
                                   ? const SizedBox.square(
                                       dimension: AppSize.iconS,
@@ -290,8 +304,7 @@ class _CaseSubjectsSheetState extends State<CaseSubjectsSheet> {
     });
   }
 
-  Future<void> _confirm() async {
-    final selected = _selectedPersonIds.toList(growable: false);
+  Future<void> _confirm(List<int> selected) async {
     final onConfirm = widget.onConfirm;
     if (onConfirm == null) {
       Navigator.of(context).pop(selected);

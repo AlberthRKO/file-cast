@@ -5,6 +5,8 @@ import 'package:file_cast/domain/models/requisition_detail.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:image_picker_android/image_picker_android.dart';
+import 'package:image_picker_platform_interface/image_picker_platform_interface.dart';
 import 'package:sqflite_sqlcipher/sqflite.dart';
 
 final class PickedEvidence {
@@ -67,19 +69,14 @@ class EvidencePickerService {
     bool imagesOnly = false,
     bool fromPhotoLibrary = false,
   }) async {
-    if (fromPhotoLibrary && Platform.isIOS) {
-      return _pickIosPhotoLibraryMedia();
-    }
-    if (fromPhotoLibrary && Platform.isAndroid) {
-      return _pickAndroidPhotoLibraryMedia();
+    if (fromPhotoLibrary) {
+      if (Platform.isIOS) return _pickIosPhotoLibraryMedia();
+      if (Platform.isAndroid) return _pickAndroidPhotoLibraryMedia();
+      throw UnsupportedError('La galería está disponible en Android y iOS.');
     }
     final result = await FilePicker.platform.pickFiles(
       allowMultiple: true,
-      type: fromPhotoLibrary
-          ? FileType.media
-          : imagesOnly
-          ? FileType.image
-          : FileType.any,
+      type: imagesOnly ? FileType.image : FileType.any,
       allowCompression: false,
     );
     if (result == null) return null;
@@ -151,6 +148,10 @@ class EvidencePickerService {
   }
 
   Future<List<PickedEvidence>?> _pickAndroidPhotoLibraryMedia() async {
+    final platformPicker = ImagePickerPlatform.instance;
+    if (platformPicker is ImagePickerAndroid) {
+      platformPicker.useAndroidPhotoPicker = true;
+    }
     final media = await _imagePicker.pickMultipleMedia(
       requestFullMetadata: false,
     );

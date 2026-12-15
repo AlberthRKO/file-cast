@@ -1,3 +1,4 @@
+import 'package:file_cast/data/services/remote_request_exception.dart';
 import 'package:file_cast/core/errors/either.dart';
 import 'package:file_cast/core/network/http.dart';
 import 'package:file_cast/data/models/requisition_creation_dto.dart';
@@ -81,6 +82,10 @@ class RequisitionCreationService {
     if (result case Right(rightValue: final created)) return created;
 
     if (result case Left(leftValue: final error)) {
+      if (RemoteRequestException.readCode(error.response) ==
+          'REQUISITION_CASE_ALREADY_LINKED') {
+        throw StateError(error.message ?? 'Este caso ya tiene una requisa.');
+      }
       if (_requiresReconciliation(error.status)) {
         final recovered = await _findCreatedDraft(draft.id);
         if (recovered != null) return recovered;

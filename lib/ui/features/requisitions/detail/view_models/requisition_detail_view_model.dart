@@ -691,6 +691,9 @@ class RequisitionDetailViewModel extends ChangeNotifier {
     return confirmSelectedEvidence();
   }
 
+  List<RequisitionSubjectSummary> get importableSubjects =>
+      _detail?.importableSubjects ?? const [];
+
   Future<List<ImportedEvidenceDraft>> selectEvidence({
     required bool imagesOnly,
     EvidencePickerSource source = EvidencePickerSource.files,
@@ -739,13 +742,19 @@ class RequisitionDetailViewModel extends ChangeNotifier {
     await _repository.releasePickedEvidence(selected);
   }
 
-  Future<bool> confirmSelectedEvidence() async {
+  Future<bool> confirmSelectedEvidence({int? personId}) async {
     if (_isImporting || _disposed || _selectedEvidence.isEmpty) return false;
     if (!hasPermission('REQUISAS_CREAR_EVIDENCIA') || !canModifyRequisition) {
       _errorMessage =
           'No tienes permiso para agregar evidencias a esta requisa.';
       _safeNotify();
       await clearSelectedEvidence();
+      return false;
+    }
+    if (personId != null &&
+        !importableSubjects.any((subject) => subject.personId == personId)) {
+      _errorMessage = 'Selecciona una persona de la requisa.';
+      _safeNotify();
       return false;
     }
     _isImporting = true;
@@ -763,6 +772,7 @@ class RequisitionDetailViewModel extends ChangeNotifier {
             .map(
               (draft) => draft.copyWith(
                 sessionId: sessionId,
+                subjectPersonIds: [if (personId != null) personId],
               ),
             )
             .toList(growable: false);
