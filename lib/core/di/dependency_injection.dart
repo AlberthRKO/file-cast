@@ -57,6 +57,7 @@ import 'package:file_cast/ui/features/connectivity/view_models/connectivity_view
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
 import 'package:provider/provider.dart';
@@ -196,7 +197,11 @@ class DependencyInjection {
               userAgent: 'FileCast',
               ip: '',
               tokenProvider: sessionService.getValidAccessToken,
-              onUnauthorized: sessionService.refreshTokenIfNeeded,
+              onUnauthorized: (rejected) => sessionService.refreshTokenIfNeeded(
+                rejectedAccessToken: rejected,
+              ),
+              currentTokenProvider: sessionService.getStoredAccessToken,
+              hasStoredSession: sessionService.hasStoredSession,
               onSessionExpired: sessionController.unauthenticated,
             ),
       ),
@@ -330,6 +335,13 @@ class DependencyInjection {
                     .read<EvidenceBackgroundSyncService>(),
                 connectivity: context.read<ConnectivityRepository>(),
                 evidenceStorage: context.read<EvidenceStorageRepository>(),
+                isAppForeground: () =>
+                    switch (WidgetsBinding.instance.lifecycleState) {
+                      AppLifecycleState.hidden ||
+                      AppLifecycleState.paused ||
+                      AppLifecycleState.detached => false,
+                      _ => true,
+                    },
               );
           final authorization = InspectorAuthorizationPolicy.fromUser(
             session.user,

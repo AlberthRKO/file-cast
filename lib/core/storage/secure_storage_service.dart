@@ -72,6 +72,7 @@ class SecureStorageService {
       deleteToken(),
       deleteRefreshToken(),
       deleteTokenExpiresAt(),
+      delete(StorageKeys.refreshRetry),
       deleteAuthenticatedUser(),
     ]);
   }

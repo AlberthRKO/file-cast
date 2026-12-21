@@ -53,8 +53,8 @@ void main() {
   test(
     'permite descifrar la misma DEK en otro dispositivo autorizado',
     () async {
-      final ownerStorage = _MemorySecureStorage();
-      final participantStorage = _MemorySecureStorage();
+      final ownerStorage = _MemorySecureStorage(accountId: 'owner');
+      final participantStorage = _MemorySecureStorage(accountId: 'participant');
       final owner = EvidenceCryptoService(storage: ownerStorage);
       final participant = EvidenceCryptoService(storage: participantStorage);
       final directory = await Directory.systemTemp.createTemp(
@@ -98,7 +98,13 @@ void main() {
 }
 
 final class _MemorySecureStorage extends SecureStorageService {
-  _MemorySecureStorage() : super(const FlutterSecureStorage());
+  _MemorySecureStorage({this.accountId = 'test-user'})
+    : super(const FlutterSecureStorage());
+
+  final String accountId;
+
+  @override
+  Future<String?> getAuthenticatedAccountId() async => accountId;
 
   final Map<String, String> _values = {};
 

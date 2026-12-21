@@ -27,6 +27,7 @@ class EvidenceSyncService {
     EvidenceBackgroundSyncService? backgroundScheduler,
     ConnectivityRepository? connectivity,
     EvidenceStorageRepository? evidenceStorage,
+    bool Function()? isAppForeground,
   }) : _http = http,
        _database = database,
        _crypto = crypto,
@@ -34,7 +35,8 @@ class EvidenceSyncService {
        _notifications = notifications,
        _backgroundScheduler = backgroundScheduler,
        _institutionalConnectivity = connectivity,
-       _evidenceStorage = evidenceStorage;
+       _evidenceStorage = evidenceStorage,
+       _isAppForeground = isAppForeground;
 
   final Http _http;
   final LocalEvidenceDatabaseService _database;
@@ -44,6 +46,7 @@ class EvidenceSyncService {
   final EvidenceBackgroundSyncService? _backgroundScheduler;
   final ConnectivityRepository? _institutionalConnectivity;
   final EvidenceStorageRepository? _evidenceStorage;
+  final bool Function()? _isAppForeground;
   final Connectivity _connectivity = Connectivity();
   StreamSubscription<List<ConnectivityResult>>? _connectivitySubscription;
   StreamSubscription<ConnectivityStatus>? _reachabilitySubscription;
@@ -159,6 +162,10 @@ class EvidenceSyncService {
       final connections = await _connectivity.checkConnectivity();
       if (connections.isEmpty ||
           connections.every((result) => result == ConnectivityResult.none)) {
+        return;
+      }
+      if (_backgroundScheduler != null && _isAppForeground?.call() == false) {
+        await scheduleBackgroundSync();
         return;
       }
       // Los errores permanentes (por ejemplo HTTP 413) solo se reintentan
@@ -770,7 +777,7 @@ class EvidenceSyncService {
         'kind': evidence.type,
         'acquisitionMethod': evidence.acquisitionMethod,
       },
-      files: await Http.multipartFileFromPath(
+      fileFactory: () => Http.multipartFileFromPath(
         field: 'file',
         filePath: evidence.encryptedPath,
         filename: '${evidence.originalName}.fce',

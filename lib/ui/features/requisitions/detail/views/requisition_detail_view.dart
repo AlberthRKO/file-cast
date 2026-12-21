@@ -3033,6 +3033,8 @@ class _EvidenceTotals extends StatelessWidget {
         builder: (context, constraints) {
           final columns = constraints.maxWidth >= 720 ? 3 : 2;
           return GridView.builder(
+            padding: EdgeInsets.zero,
+            primary: false,
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
             itemCount: categories.length,

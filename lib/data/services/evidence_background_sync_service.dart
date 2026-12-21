@@ -220,7 +220,10 @@ void evidenceBackgroundCallbackDispatcher() {
       userAgent: 'FileCast',
       ip: '',
       tokenProvider: auth.getValidAccessToken,
-      onUnauthorized: auth.refreshTokenIfNeeded,
+      onUnauthorized: (rejected) =>
+          auth.refreshTokenIfNeeded(rejectedAccessToken: rejected),
+      currentTokenProvider: auth.getStoredAccessToken,
+      hasStoredSession: auth.hasStoredSession,
     );
     final database = LocalEvidenceDatabaseService(storage: secureStorage);
     final crypto = EvidenceCryptoService(storage: secureStorage);

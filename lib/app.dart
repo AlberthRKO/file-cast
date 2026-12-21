@@ -39,7 +39,9 @@ class _AppState extends State<App> with WidgetsBindingObserver {
         .read<ConnectivityRepository>()
         .changes
         .listen((status) {
-          if (status == ConnectivityStatus.online) {
+          if (status == ConnectivityStatus.online &&
+              WidgetsBinding.instance.lifecycleState ==
+                  AppLifecycleState.resumed) {
             unawaited(session.refreshProfile());
           }
         });
@@ -53,8 +55,19 @@ class _AppState extends State<App> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      unawaited(context.read<AuthSessionController>().refreshProfile());
+      unawaited(_refreshOnResume());
     }
+  }
+
+  Future<void> _refreshOnResume() async {
+    final connectivity = context.read<ConnectivityRepository>();
+    final session = context.read<AuthSessionController>();
+    await connectivity.refresh();
+    if (!mounted ||
+        WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+      return;
+    }
+    await session.refreshProfile();
   }
 
   Future<void> _initializeNotifications(

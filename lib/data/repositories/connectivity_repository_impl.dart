@@ -47,8 +47,15 @@ class ConnectivityRepositoryImpl implements ConnectivityRepository {
     // La información del transporte puede llegar tarde o reportar `none`
     // brevemente durante un cambio de red. El backend confirma el estado.
     _debounce = Timer(_changeDebounce, () {
-      unawaited(refresh());
+      unawaited(_refreshAfterTransportChange());
     });
+  }
+
+  Future<void> _refreshAfterTransportChange() async {
+    // La comprobación en curso pudo comenzar antes de cambiar de red.
+    // Al terminar, consultar otra vez con el transporte actualizado.
+    await _refreshInFlight;
+    if (!_changesController.isClosed) await refresh();
   }
 
   @override

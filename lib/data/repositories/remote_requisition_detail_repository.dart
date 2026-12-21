@@ -1038,6 +1038,9 @@ class RemoteRequisitionDetailRepository implements RequisitionDetailRepository {
       (items) => [...items, ...imported],
       ifAbsent: () => imported,
     );
+    if (_worksOffline) {
+      await _syncService?.scheduleBackgroundSync();
+    }
     final cachedRemote = _cachedRemoteDetails[requisitionId];
     if (cachedRemote == null) return getDetail(requisitionId);
     return _mergeRemoteDetail(cachedRemote, requisitionId);

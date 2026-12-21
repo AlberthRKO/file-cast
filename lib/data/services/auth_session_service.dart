@@ -4,7 +4,11 @@ import 'dart:developer' as developer;
 import 'dart:io';
 import 'dart:math';
 
+import 'package:crypto/crypto.dart';
 import 'package:file_cast/core/config/config.dart';
+import 'package:file_cast/core/constants/storage_keys.dart';
+import 'package:file_cast/core/storage/access_token_validity.dart';
+import 'package:file_cast/core/storage/auth_session_lock.dart';
 import 'package:file_cast/core/storage/secure_storage_service.dart';
 import 'package:file_cast/core/utils/constants.dart';
 import 'package:file_cast/data/models/user_model.dart';
@@ -21,7 +25,11 @@ class AuthSessionService {
     required http.Client client,
     required SecureStorageService storage,
     String? baseUrl,
+    AuthSessionLock? sessionLock,
+    DateTime Function()? now,
   }) : _client = client,
+       _sessionLock = sessionLock ?? AuthSessionLock(),
+       _now = now ?? DateTime.now,
        _storage = storage,
        _baseUrl = baseUrl ?? Config.baseUrlAuth;
 
@@ -32,13 +40,15 @@ class AuthSessionService {
   static const _sendCodePath = '/v1/2fa/generar';
   static const _verifyCodePath = '/v1/auth/verificar-totp';
   static const _userAgent = 'FileCast';
+  static const _refreshFailureDelay = Duration(seconds: 15);
 
   final http.Client _client;
   final SecureStorageService _storage;
   final String _baseUrl;
   final Random _random = Random.secure();
 
-  Future<bool>? _refreshInFlight;
+  final AuthSessionLock _sessionLock;
+  final DateTime Function() _now;
 
   Future<bool> hasStoredSession() async {
     final accessToken = await _storage.getToken();
@@ -57,24 +67,24 @@ class AuthSessionService {
     return hasSession;
   }
 
-  /// Proporciona el token actual y renueva anticipadamente cuando el backend
-  /// informa una expiración próxima. Si no hay `expiresAt`, se mantiene el
-  /// comportamiento reactivo y el refresh se realizará ante un `401`.
+  Future<String?> getStoredAccessToken() => _storage.getToken();
+
+  /// Checks the dynamic JWT lifetime before each authenticated request.
   Future<String?> getValidAccessToken() async {
     final accessToken = await _storage.getToken();
-    if (accessToken == null || accessToken.isEmpty) return null;
-
-    final expiresAt = await _storage.getTokenExpiresAt();
-    if (expiresAt == null || expiresAt.isEmpty) return accessToken;
-
-    final expiration = DateTime.tryParse(expiresAt);
-    if (expiration == null ||
-        expiration.difference(DateTime.now()) > const Duration(minutes: 3)) {
+    if (accessToken == null || accessToken.isEmpty) {
+      final refreshToken = await _storage.getRefreshToken();
+      if (refreshToken == null || refreshToken.isEmpty) return null;
+    } else if (!AccessTokenValidity.shouldRefresh(
+      accessToken,
+      await _storage.getTokenExpiresAt(),
+      _now(),
+    )) {
       return accessToken;
     }
 
-    if (await refreshTokenIfNeeded()) return _storage.getToken();
-    return accessToken;
+    await refreshTokenIfNeeded(onlyIfExpiring: true);
+    return _storage.getToken();
   }
 
   Future<Object> login({
@@ -91,7 +101,7 @@ class AuthSessionService {
         'hasPassword': password.isNotEmpty,
       },
     );
-    await _storage.clearAuthSession();
+    await logoutLocally();
 
     try {
       final deviceId = await _getOrCreateDeviceId();
@@ -109,7 +119,7 @@ class AuthSessionService {
         _debugLog('login.challenge');
         return body as Map<String, dynamic>;
       }
-      await _persistTokenResponse(body);
+      await _sessionLock.synchronized(() => _persistTokenResponse(body));
 
       _debugLog('login.profile_request');
       final user = await _fetchCurrentUser();
@@ -126,7 +136,7 @@ class AuthSessionService {
         error: error,
         stackTrace: stackTrace,
       );
-      await _storage.clearAuthSession();
+      await logoutLocally();
       rethrow;
     }
   }
@@ -175,12 +185,12 @@ class AuthSessionService {
       },
     );
     try {
-      await _persistTokenResponse(body);
+      await _sessionLock.synchronized(() => _persistTokenResponse(body));
       final user = await _fetchCurrentUser();
       await _persistAuthenticatedUser(user);
       return user;
     } catch (_) {
-      await _storage.clearAuthSession();
+      await logoutLocally();
       rethrow;
     }
   }
@@ -212,15 +222,6 @@ class AuthSessionService {
     );
 
     try {
-      if (accessToken == null || accessToken.isEmpty) {
-        if (!await refreshTokenIfNeeded()) {
-          throw const AuthSessionException(
-            statusCode: 401,
-            message: 'La sesión ya no es válida.',
-          );
-        }
-      }
-
       final user = await _fetchCurrentUser();
       await _persistAuthenticatedUser(user);
       _debugLog('session.restore_success');
@@ -234,12 +235,6 @@ class AuthSessionService {
         }
       }
 
-      if (error.statusCode == 401 && await refreshTokenIfNeeded()) {
-        _debugLog('session.restore_after_refresh');
-        final user = await _fetchCurrentUser();
-        await _persistAuthenticatedUser(user);
-        return user;
-      }
       _debugLog(
         'session.restore_failure',
         details: {
@@ -254,13 +249,7 @@ class AuthSessionService {
 
   /// Valida permisos actuales contra `/me` sin reutilizar el perfil offline.
   Future<UserModel> validateCurrentUserOnline() async {
-    UserModel user;
-    try {
-      user = await _fetchCurrentUser();
-    } on AuthSessionException catch (error) {
-      if (error.statusCode != 401 || !await refreshTokenIfNeeded()) rethrow;
-      user = await _fetchCurrentUser();
-    }
+    final user = await _fetchCurrentUser();
     await _persistAuthenticatedUser(user);
     return user;
   }
@@ -283,27 +272,41 @@ class AuthSessionService {
     return cachedUser;
   }
 
-  /// Renueva el par de tokens una sola vez aunque varias peticiones expiren
-  /// al mismo tiempo.
-  Future<bool> refreshTokenIfNeeded() {
-    final current = _refreshInFlight;
-    if (current != null) {
-      _debugLog('refresh.wait_existing');
-      return current;
+  /// Serializes rotations across foreground and background engines. Once the
+  /// lease is acquired, re-read the credentials to avoid rotating a new pair.
+  Future<bool> refreshTokenIfNeeded({
+    String? rejectedAccessToken,
+    bool onlyIfExpiring = false,
+  }) async {
+    try {
+      return await _sessionLock.synchronized(() async {
+        final current = await _storage.getToken();
+        if (current != null && current.isNotEmpty) {
+          if (rejectedAccessToken != null && rejectedAccessToken != current) {
+            _debugLog('refresh.reuse_rotated_token');
+            return true;
+          }
+          if (onlyIfExpiring &&
+              !AccessTokenValidity.shouldRefresh(
+                current,
+                await _storage.getTokenExpiresAt(),
+                _now(),
+              )) {
+            return true;
+          }
+        }
+        return _refreshTokenInternal(onlyIfExpiring: onlyIfExpiring);
+      });
+    } on TimeoutException {
+      _debugLog(
+        'refresh.deferred',
+        details: {'reason': 'session_lock_timeout'},
+      );
+      return false;
     }
-
-    _debugLog('refresh.start');
-    final operation = _refreshTokenInternal();
-    _refreshInFlight = operation;
-    return operation.whenComplete(() {
-      if (identical(_refreshInFlight, operation)) {
-        _refreshInFlight = null;
-      }
-      _debugLog('refresh.finish');
-    });
   }
 
-  Future<void> logout() async {
+  Future<void> logout() => _sessionLock.synchronized(() async {
     final accessToken = await _storage.getToken();
     _debugLog(
       'logout.start',
@@ -320,20 +323,40 @@ class AuthSessionService {
     } on AuthSessionException {
       // Logout remoto es best-effort; la sesión local siempre se elimina.
     } finally {
-      await logoutLocally();
+      await _storage.clearAuthSession();
       _debugLog('logout.local_session_cleared');
     }
-  }
+  });
 
-  Future<void> logoutLocally() => _storage.clearAuthSession();
+  Future<void> logoutLocally() =>
+      _sessionLock.synchronized(_storage.clearAuthSession);
 
-  Future<bool> _refreshTokenInternal() async {
+  Future<bool> _refreshTokenInternal({required bool onlyIfExpiring}) async {
     final refreshToken = await _storage.getRefreshToken();
     if (refreshToken == null || refreshToken.isEmpty) {
       _debugLog('refresh.skipped', details: {'reason': 'no_refresh_token'});
       return false;
     }
 
+    final fingerprint = sha256.convert(utf8.encode(refreshToken)).toString();
+    final retry = _mapValue(
+      _decode(await _storage.read(StorageKeys.refreshRetry) ?? ''),
+    );
+    final retryAt = DateTime.tryParse(retry?['retryAt']?.toString() ?? '');
+    if (retry?['credential'] == fingerprint &&
+        retryAt != null &&
+        _now().isBefore(retryAt)) {
+      _debugLog('refresh.deferred', details: {'reason': 'temporary_failure'});
+      return false;
+    }
+
+    _debugLog(
+      'refresh.start',
+      details: {
+        'reason': onlyIfExpiring ? 'preventive' : 'unauthorized',
+        'time': _now().toUtc().toIso8601String(),
+      },
+    );
     try {
       final body = await _requestJson(
         _refreshPath,
@@ -344,8 +367,13 @@ class AuthSessionService {
           'aplicacion': appInspector,
         },
       );
+      if (await _storage.getRefreshToken() != refreshToken) return false;
       await _persistTokenResponse(body, preserveUser: true);
-      _debugLog('refresh.success');
+      await _storage.delete(StorageKeys.refreshRetry);
+      _debugLog(
+        'refresh.success',
+        details: {'time': _now().toUtc().toIso8601String()},
+      );
       return true;
     } on AuthSessionException catch (error) {
       if (!error.isNetwork &&
@@ -353,7 +381,20 @@ class AuthSessionService {
               error.statusCode == 400 ||
               error.statusCode == 401 ||
               error.statusCode == 403)) {
-        await _storage.clearAuthSession();
+        if (await _storage.getRefreshToken() == refreshToken) {
+          await _storage.clearAuthSession();
+        }
+      } else if (await _storage.getRefreshToken() == refreshToken) {
+        await _storage.write(
+          StorageKeys.refreshRetry,
+          jsonEncode({
+            'credential': fingerprint,
+            'retryAt': _now()
+                .toUtc()
+                .add(_refreshFailureDelay)
+                .toIso8601String(),
+          }),
+        );
       }
       _debugLog(
         'refresh.failure',
@@ -368,7 +409,7 @@ class AuthSessionService {
   }
 
   Future<UserModel> _fetchCurrentUser() async {
-    final accessToken = await _storage.getToken();
+    final accessToken = await getValidAccessToken();
     if (accessToken == null || accessToken.isEmpty) {
       throw const AuthSessionException(
         statusCode: 401,
@@ -376,11 +417,28 @@ class AuthSessionService {
       );
     }
 
-    final body = await _requestJson(
-      _mePath,
-      method: 'POST',
-      accessToken: accessToken,
-    );
+    dynamic body;
+    try {
+      body = await _requestJson(
+        _mePath,
+        method: 'POST',
+        accessToken: accessToken,
+      );
+    } on AuthSessionException catch (error) {
+      if (error.statusCode != 401) rethrow;
+      if (!await refreshTokenIfNeeded(rejectedAccessToken: accessToken)) {
+        final refreshToken = await _storage.getRefreshToken();
+        if (refreshToken != null && refreshToken.isNotEmpty) {
+          throw const AuthSessionException.network(
+            'No se pudo renovar temporalmente la sesión.',
+          );
+        }
+        rethrow;
+      }
+      final current = await _storage.getToken();
+      if (current == null || current.isEmpty) rethrow;
+      body = await _requestJson(_mePath, method: 'POST', accessToken: current);
+    }
     final user = _userFromResponse(body);
     _debugLog(
       'profile.loaded',
@@ -432,9 +490,10 @@ class AuthSessionService {
       );
     }
 
-    await _storage.saveToken(accessToken);
     if (refreshToken != null && refreshToken.isNotEmpty) {
       await _storage.saveRefreshToken(refreshToken);
+    } else if (!preserveUser) {
+      await _storage.deleteRefreshToken();
     }
 
     final trustedToken = _firstString([payload['tokenDispositivoConfianza']]);
@@ -442,21 +501,24 @@ class AuthSessionService {
       await _storage.saveTrustedDeviceToken(trustedToken);
     }
 
-    final expiresAt = _firstString([payload['expiresAt']]);
-    if (expiresAt != null && expiresAt.isNotEmpty) {
-      await _storage.saveTokenExpiresAt(expiresAt);
-    } else if (!preserveUser) {
+    final expiresAt = AccessTokenValidity.effectiveExpiration(
+      accessToken,
+      _firstString([payload['expiresAt']]),
+    );
+    if (expiresAt != null) {
+      await _storage.saveTokenExpiresAt(expiresAt.toIso8601String());
+    } else {
       await _storage.deleteTokenExpiresAt();
     }
+    await _storage.saveToken(accessToken);
 
     _debugLog(
       preserveUser ? 'refresh.tokens' : 'login.tokens',
       details: {
         'hasAccessToken': true,
         'hasRefreshToken': refreshToken?.isNotEmpty ?? false,
-        'hasExpiresAt': expiresAt?.isNotEmpty ?? false,
-        'accessToken': accessToken,
-        'refreshToken': refreshToken,
+        'hasExpiresAt': expiresAt != null,
+        'expiresAt': expiresAt?.toIso8601String(),
         'preservedUser': preserveUser,
       },
     );
@@ -548,12 +610,10 @@ class AuthSessionService {
       request.headers.addAll(headers);
       if (body != null) request.body = jsonEncode(body);
 
-      final streamed = await _client
+      final response = await _client
           .send(request)
-          .timeout(
-            const Duration(seconds: 30),
-          );
-      final response = await http.Response.fromStream(streamed);
+          .then(http.Response.fromStream)
+          .timeout(const Duration(seconds: 30));
       final responseBody = _decode(response.body);
 
       _debugLog(

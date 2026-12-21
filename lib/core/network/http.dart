@@ -17,7 +17,9 @@ class Http {
     required String ip,
     String? uniqueDeviceId,
     Future<String?> Function()? tokenProvider,
-    Future<bool> Function()? onUnauthorized,
+    Future<bool> Function(String? rejectedAccessToken)? onUnauthorized,
+    Future<String?> Function()? currentTokenProvider,
+    Future<bool> Function()? hasStoredSession,
     VoidCallback? onSessionExpired,
   }) : _client = client,
        _baseUrl = baseUrl,
@@ -26,6 +28,8 @@ class Http {
        _uniqueDeviceId = uniqueDeviceId,
        _tokenProvider = tokenProvider,
        _onUnauthorized = onUnauthorized,
+       _currentTokenProvider = currentTokenProvider,
+       _hasStoredSession = hasStoredSession,
        _onSessionExpired = onSessionExpired;
 
   final Client _client;
@@ -35,10 +39,64 @@ class Http {
   //final IpServices _ipServices;
   final String? _uniqueDeviceId;
   final Future<String?> Function()? _tokenProvider;
-  final Future<bool> Function()? _onUnauthorized;
+  final Future<bool> Function(String? rejectedAccessToken)? _onUnauthorized;
+  final Future<String?> Function()? _currentTokenProvider;
+  final Future<bool> Function()? _hasStoredSession;
   final VoidCallback? _onSessionExpired;
+  final Stopwatch _unauthorizedBackoff = Stopwatch();
+  String? _rejectedAccessToken;
+
+  Future<bool> _authorizationDeferred() async {
+    if (_rejectedAccessToken == null ||
+        _unauthorizedBackoff.elapsed >= const Duration(minutes: 1)) {
+      return false;
+    }
+    final provider = _currentTokenProvider ?? _tokenProvider;
+    return await provider?.call() == _rejectedAccessToken;
+  }
+
+  void _deferRejectedToken(String? token) {
+    if (token == null || token.isEmpty) return;
+    _rejectedAccessToken = token;
+    _unauthorizedBackoff
+      ..reset()
+      ..start();
+  }
 
   String get xAplicacion => appInspector;
+
+  String? _bearer(Map<String, String> headers) {
+    for (final entry in headers.entries) {
+      if (entry.key.toLowerCase() == 'authorization' &&
+          entry.value.startsWith('Bearer ')) {
+        return entry.value.substring(7);
+      }
+    }
+    return null;
+  }
+
+  Map<String, String> _withBearer(
+    Map<String, String> headers,
+    String token,
+  ) => {
+    for (final entry in headers.entries)
+      if (entry.key.toLowerCase() != 'authorization') entry.key: entry.value,
+    'Authorization': 'Bearer $token',
+  };
+
+  Future<String?> _recoverUnauthorized(String? rejected) async {
+    final refreshed = await _onUnauthorized?.call(rejected) ?? false;
+    if (!refreshed) {
+      _deferRejectedToken(rejected);
+      if (_hasStoredSession == null || !await _hasStoredSession()) {
+        _onSessionExpired?.call();
+      }
+      return null;
+    }
+    final provider = _currentTokenProvider ?? _tokenProvider;
+    final token = await provider?.call();
+    return token != null && token.isNotEmpty ? token : null;
+  }
 
   Future<Response> _sendRequest({
     required HttpMethod method,
@@ -81,6 +139,14 @@ class Http {
     StackTrace? stackTrace;
 
     try {
+      if (await _authorizationDeferred()) {
+        return Either.left(
+          ErrorModel(
+            status: 401,
+            message: 'Autorización aplazada temporalmente.',
+          ),
+        );
+      }
       Uri url;
       /* if (ipServer != null) {
         url = Uri.parse(
@@ -140,23 +206,21 @@ class Http {
       );
 
       if (response.statusCode == 401 && _onUnauthorized != null) {
-        final refreshed = await _onUnauthorized();
-        if (refreshed) {
-          final refreshedToken = await _tokenProvider?.call();
-          final retryHeaders = <String, String>{...requestHeaders};
-          if (refreshedToken != null && refreshedToken.isNotEmpty) {
-            retryHeaders['Authorization'] = 'Bearer $refreshedToken';
-          }
+        final refreshedToken = await _recoverUnauthorized(
+          _bearer(requestHeaders),
+        );
+        if (refreshedToken != null) {
           response = await _sendRequest(
             method: method,
             url: url,
-            headers: retryHeaders,
+            headers: _withBearer(requestHeaders, refreshedToken),
             body: bodyString,
             timeOut: timeOut,
           );
-        }
-        if (response.statusCode == 401) {
-          _onSessionExpired?.call();
+          if (response.statusCode == 401) {
+            _deferRejectedToken(refreshedToken);
+            _onSessionExpired?.call();
+          }
         }
       }
 
@@ -254,6 +318,9 @@ class Http {
     Map<String, String> headers = const {},
     void Function(int received, int total)? onProgress,
   }) async {
+    if (await _authorizationDeferred()) {
+      throw StateError('Autorización aplazada temporalmente.');
+    }
     if (expectedBytes <= 0) {
       throw StateError('La evidencia no tiene un tamaño válido.');
     }
@@ -263,29 +330,32 @@ class Http {
           : '$_baseUrl$path',
     );
 
-    Future<StreamedResponse> send(String? token) {
+    final token = await _tokenProvider?.call();
+    final requestHeaders = <String, String>{
+      'x-aplicacion': xAplicacion,
+      'x-user-ip': _ip,
+      'user-agent': _userAgent,
+      if (_uniqueDeviceId != null) 'x-dispositivo-unico': _uniqueDeviceId,
+      if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+      'Accept': '*/*',
+      ...headers,
+    };
+
+    Future<StreamedResponse> send(Map<String, String> requestHeaders) {
       final request = Request('GET', url);
-      request.headers.addAll({
-        'x-aplicacion': xAplicacion,
-        'x-user-ip': _ip,
-        'user-agent': _userAgent,
-        if (_uniqueDeviceId != null) 'x-dispositivo-unico': _uniqueDeviceId,
-        if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
-        'Accept': '*/*',
-        ...headers,
-      });
+      request.headers.addAll(requestHeaders);
       return _client.send(request).timeout(timeOut);
     }
 
-    var response = await send(await _tokenProvider?.call());
+    var response = await send(requestHeaders);
     if (response.statusCode == 401 && _onUnauthorized != null) {
-      await response.stream.drain<void>();
-      if (await _onUnauthorized()) {
-        response = await send(await _tokenProvider?.call());
-      } else {
-        _onSessionExpired?.call();
-        throw StateError('La sesión expiró durante la descarga.');
+      await response.stream.drain<void>().timeout(timeOut);
+      final refreshed = await _recoverUnauthorized(_bearer(requestHeaders));
+      if (refreshed == null) {
+        throw StateError('No se pudo renovar la sesión durante la descarga.');
       }
+      response = await send(_withBearer(requestHeaders, refreshed));
+      if (response.statusCode == 401) _deferRejectedToken(refreshed);
     }
     if (response.statusCode < 200 || response.statusCode >= 300) {
       if (response.statusCode == 401) _onSessionExpired?.call();
@@ -349,97 +419,21 @@ class Http {
     Map<String, String> queryParameters = const {},
     Map<String, String> fields = const {},
     MultipartFile? files,
+    Future<MultipartFile> Function()? fileFactory,
     Duration timeOut = const Duration(seconds: 60),
-  }) async {
-    Map<String, dynamic> logs = {};
-    StackTrace? stackTrace;
-
-    try {
-      Uri url = Uri.parse(
-        path.startsWith('http') || path.startsWith('https')
-            ? path
-            : '$_baseUrl$path',
-      );
-
-      if (queryParameters.isNotEmpty) {
-        url = url.replace(queryParameters: queryParameters);
-      }
-
-      final request = MultipartRequest(method.name, url);
-      final token = await _tokenProvider?.call();
-
-      // Configurar headers
-      request.headers.addAll({
-        'x-aplicacion': xAplicacion,
-        if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
-        ...headers,
-      });
-
-      // Añadir campos del formulario
-      request.fields.addAll(fields);
-
-      // Añadir archivos
-      // request.files.addAll(files);
-      if (files != null) request.files.add(files);
-
-      logs = {
-        'url': url.toString(),
-        'headers': _redactHeaders(request.headers),
-        'method': method.name,
-        'fields': fields,
-        'file': files?.field,
-        'startTime': DateTime.now().toString(),
-      };
-
-      final response = await request.send().timeout(timeOut);
-      final responseBody = await response.stream.bytesToString();
-      final parsedBody = parserResponseBody(responseBody);
-      final statusCode = response.statusCode;
-
-      logs = {
-        ...logs,
-        'statusCode': statusCode,
-        'responseBody': _redactValue(parsedBody),
-      };
-
-      if (statusCode >= 200 && statusCode < 300) {
-        return Either.right(onSuccess(parsedBody));
-      }
-
-      if (statusCode == 401) {
-        final refreshed = await _onUnauthorized?.call() ?? false;
-        if (!refreshed) _onSessionExpired?.call();
-        return Either.left(_errorFromResponse(parsedBody, statusCode));
-      }
-
-      return Either.left(_errorFromResponse(parsedBody, statusCode));
-    } catch (e, s) {
-      stackTrace = s;
-      logs = {
-        ...logs,
-        'exception': e.runtimeType.toString(),
-      };
-
-      if (e is SocketException || e is ClientException) {
-        return Either.left(ErrorModel(message: 'Error de conexión'));
-      }
-
-      return Either.left(ErrorModel(message: 'Error en multipart request: $e'));
-    } finally {
-      logs = {
-        ...logs,
-        'endTime': DateTime.now().toString(),
-      };
-      if (kDebugMode) {
-        log(
-          '''------------------------------------------------
-          ${const JsonEncoder.withIndent('  ').convert(logs)}
-          ---------------------------------------------''',
-          stackTrace: stackTrace,
-        );
-      }
-    }
-  }
+  }) => _multipartRequest(
+    path,
+    onSuccess: onSuccess,
+    method: method,
+    headers: headers,
+    queryParameters: queryParameters,
+    fields: fields,
+    timeOut: timeOut,
+    createFiles: fileFactory != null
+        ? () async => [await fileFactory()]
+        : () async => files == null ? [] : [files],
+    canReplay: fileFactory != null || files == null,
+  );
 
   Future<Either<ErrorModel, R>> multipartRequestList<R>(
     String path, {
@@ -449,92 +443,105 @@ class Http {
     Map<String, String> queryParameters = const {},
     Map<String, String> fields = const {},
     List<MultipartFile>? files,
+    Future<List<MultipartFile>> Function()? filesFactory,
     Duration timeOut = const Duration(seconds: 60),
+  }) => _multipartRequest(
+    path,
+    onSuccess: onSuccess,
+    method: method,
+    headers: headers,
+    queryParameters: queryParameters,
+    fields: fields,
+    timeOut: timeOut,
+    createFiles: filesFactory ?? () async => files ?? [],
+    canReplay: filesFactory != null || files == null || files.isEmpty,
+  );
+
+  Future<Either<ErrorModel, R>> _multipartRequest<R>(
+    String path, {
+    required R Function(dynamic) onSuccess,
+    required HttpMethod method,
+    required Map<String, String> headers,
+    required Map<String, String> queryParameters,
+    required Map<String, String> fields,
+    required Duration timeOut,
+    required Future<List<MultipartFile>> Function() createFiles,
+    required bool canReplay,
   }) async {
     Map<String, dynamic> logs = {};
     StackTrace? stackTrace;
-
     try {
-      Uri url = Uri.parse(
-        path.startsWith('http') || path.startsWith('https')
+      if (await _authorizationDeferred()) {
+        return Either.left(
+          ErrorModel(
+            status: 401,
+            message: 'Autorización aplazada temporalmente.',
+          ),
+        );
+      }
+      var url = Uri.parse(
+        path.startsWith('http://') || path.startsWith('https://')
             ? path
             : '$_baseUrl$path',
       );
-
       if (queryParameters.isNotEmpty) {
         url = url.replace(queryParameters: queryParameters);
       }
-
-      final request = MultipartRequest(method.name, url);
       final token = await _tokenProvider?.call();
-
-      // Configurar headers
-      request.headers.addAll({
+      final requestHeaders = <String, String>{
         'x-aplicacion': xAplicacion,
         if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
         ...headers,
-      });
-
-      // Añadir campos del formulario
-      request.fields.addAll(fields);
-
-      // Añadir archivos
-      // request.files.addAll(files);
-      if (files != null) request.files.addAll(files);
+      };
+      Future<Response> send(Map<String, String> requestHeaders) async {
+        final request = MultipartRequest(method.name, url);
+        request.headers.addAll(requestHeaders);
+        request.fields.addAll(fields);
+        request.files.addAll(await createFiles());
+        return _client.send(request).then(Response.fromStream).timeout(timeOut);
+      }
 
       logs = {
         'url': url.toString(),
-        'headers': _redactHeaders(request.headers),
+        'headers': _redactHeaders(requestHeaders),
         'method': method.name,
-        'fields': fields,
-        'files': files?.map((f) => f.field).toList(), // ⭐ Para un log más claro
+        'fields': _redactValue(fields),
         'startTime': DateTime.now().toString(),
       };
-
-      final response = await request.send().timeout(timeOut);
-      final responseBody = await response.stream.bytesToString();
-      final parsedBody = parserResponseBody(responseBody);
-      final statusCode = response.statusCode;
-
+      var response = await send(requestHeaders);
+      if (response.statusCode == 401 && _onUnauthorized != null) {
+        final refreshed = await _recoverUnauthorized(_bearer(requestHeaders));
+        // A MultipartFile is a one-shot stream. Retry only with fresh files.
+        if (refreshed != null && canReplay) {
+          response = await send(_withBearer(requestHeaders, refreshed));
+          if (response.statusCode == 401) {
+            _deferRejectedToken(refreshed);
+            _onSessionExpired?.call();
+          }
+        }
+      }
+      final parsedBody = parserResponseBody(response.body);
       logs = {
         ...logs,
-        'statusCode': statusCode,
+        'statusCode': response.statusCode,
         'responseBody': _redactValue(parsedBody),
       };
-
-      if (statusCode >= 200 && statusCode < 300) {
+      if (response.statusCode >= 200 && response.statusCode < 300) {
         return Either.right(onSuccess(parsedBody));
       }
-
-      if (statusCode == 401) {
-        final refreshed = await _onUnauthorized?.call() ?? false;
-        if (!refreshed) _onSessionExpired?.call();
-        return Either.left(_errorFromResponse(parsedBody, statusCode));
-      }
-
-      return Either.left(_errorFromResponse(parsedBody, statusCode));
+      return Either.left(_errorFromResponse(parsedBody, response.statusCode));
     } catch (e, s) {
       stackTrace = s;
-      logs = {
-        ...logs,
-        'exception': e.runtimeType.toString(),
-      };
-
+      logs = {...logs, 'exception': e.runtimeType.toString()};
       if (e is SocketException || e is ClientException) {
         return Either.left(ErrorModel(message: 'Error de conexión'));
       }
-
       return Either.left(ErrorModel(message: 'Error en multipart request: $e'));
     } finally {
-      logs = {
-        ...logs,
-        'endTime': DateTime.now().toString(),
-      };
+      logs = {...logs, 'endTime': DateTime.now().toString()};
       if (kDebugMode) {
         log(
-          '''------------------------------------------------
-          ${const JsonEncoder.withIndent('  ').convert(logs)}
-          ---------------------------------------------''',
+          const JsonEncoder.withIndent('  ').convert(logs),
           stackTrace: stackTrace,
         );
       }
