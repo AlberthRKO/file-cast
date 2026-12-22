@@ -29,7 +29,7 @@ class StorageSummaryMetric extends StatelessWidget {
             BlendMode.srcIn,
           ),
         ),
-        const SizedBox(width: AppSpace.s),
+        const SizedBox(width: AppSpace.xs),
         Flexible(
           child: Text.rich(
             TextSpan(

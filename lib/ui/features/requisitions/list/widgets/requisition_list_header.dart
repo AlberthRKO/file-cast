@@ -191,7 +191,7 @@ class _IdentityRow extends StatelessWidget {
               ),
               Text(
                 userName,
-                maxLines: compact ? 1 : 2,
+                maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.bodyLarge?.copyWith(
                   fontWeight: FontWeight.w600,

@@ -197,6 +197,17 @@ class _RequisitionDetailViewState extends State<RequisitionDetailView> {
         elevation: 0,
         scrolledUnderElevation: 0,
         actions: [
+          IconButton(
+            tooltip: _showInfo
+                ? 'Ocultar información de la requisa'
+                : 'Mostrar información de la requisa',
+            onPressed: () => setState(() => _showInfo = !_showInfo),
+            icon: Icon(
+              _showInfo ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+              size: AppSize.iconL,
+              color: Theme.of(context).colorScheme.primary,
+            ),
+          ),
           _RequisitionDetailActionsMenu(
             canViewCase: detail.requisition.cud?.trim().isNotEmpty ?? false,
             canAddParticipant: viewModel.canManageParticipants,
@@ -208,21 +219,9 @@ class _RequisitionDetailViewState extends State<RequisitionDetailView> {
             onFinalize: () => _finalize(context),
             onLinkCase: () => _showCaseLink(context),
             onDelete: () => _deleteRequisition(context),
-          ),
-          IconButton(
-            tooltip: _showInfo
-                ? 'Ocultar información de la requisa'
-                : 'Mostrar información de la requisa',
-            onPressed: () => setState(() => _showInfo = !_showInfo),
-            icon: SvgPicture.asset(
-              'assets/images/icons/info.svg',
-              width: AppSize.iconL,
-              height: AppSize.iconL,
-              colorFilter: ColorFilter.mode(
-                Theme.of(context).colorScheme.primary,
-                BlendMode.srcIn,
-              ),
-            ),
+            onShowStorageInfo: viewModel.canViewEvidence
+                ? () => _showStorageInfo(context)
+                : null,
           ),
         ],
       ),
@@ -273,7 +272,6 @@ class _RequisitionDetailViewState extends State<RequisitionDetailView> {
                       if (viewModel.canViewEvidence)
                         _SummaryFooter(
                           sessionsLabel: '${detail.sessions.length} sesiones',
-                          onShowStorageInfo: () => _showStorageInfo(context),
                           evidenceLabel: viewModel.failedEvidenceCount > 0
                               ? 'Evidencias con errores'
                               : viewModel.pendingEvidenceCount > 0
@@ -1149,6 +1147,7 @@ enum _RequisitionDetailAction {
   addParticipant,
   finalize,
   linkCase,
+  storage,
   delete,
 }
 
@@ -1164,6 +1163,7 @@ class _RequisitionDetailActionsMenu extends StatelessWidget {
     required this.onFinalize,
     required this.onLinkCase,
     required this.onDelete,
+    required this.onShowStorageInfo,
   });
 
   final bool canViewCase;
@@ -1176,12 +1176,14 @@ class _RequisitionDetailActionsMenu extends StatelessWidget {
   final VoidCallback onFinalize;
   final VoidCallback onLinkCase;
   final VoidCallback onDelete;
+  final VoidCallback? onShowStorageInfo;
 
   bool get _hasActions =>
       canViewCase ||
       canAddParticipant ||
       canFinalize ||
       canLinkCase ||
+      onShowStorageInfo != null ||
       canDelete;
 
   @override
@@ -1254,6 +1256,15 @@ class _RequisitionDetailActionsMenu extends StatelessWidget {
                     color: iconColor,
                   ),
                 ),
+              if (onShowStorageInfo != null)
+                DropdownMenuItem<_RequisitionDetailAction>(
+                  value: _RequisitionDetailAction.storage,
+                  child: _DetailActionMenuRow(
+                    iconAsset: 'phone.svg',
+                    label: 'Almacenamiento',
+                    color: iconColor,
+                  ),
+                ),
               if (canDelete)
                 DropdownMenuItem<_RequisitionDetailAction>(
                   value: _RequisitionDetailAction.delete,
@@ -1275,12 +1286,14 @@ class _RequisitionDetailActionsMenu extends StatelessWidget {
                   onFinalize();
                 case _RequisitionDetailAction.linkCase:
                   onLinkCase();
+                case _RequisitionDetailAction.storage:
+                  onShowStorageInfo?.call();
                 case _RequisitionDetailAction.delete:
                   onDelete();
               }
             },
             dropdownStyleData: DropdownStyleData(
-              maxHeight: 220,
+              maxHeight: 320,
               width: menuWidth,
               padding: const EdgeInsets.symmetric(vertical: AppSpace.xs),
               decoration: BoxDecoration(
@@ -1627,7 +1640,6 @@ class _SummaryMetric extends StatelessWidget {
 class _SummaryFooter extends StatelessWidget {
   const _SummaryFooter({
     required this.sessionsLabel,
-    required this.onShowStorageInfo,
     required this.evidenceLabel,
     required this.uploadProgress,
     required this.offlineSyncProgress,
@@ -1650,7 +1662,6 @@ class _SummaryFooter extends StatelessWidget {
   });
 
   final String sessionsLabel;
-  final VoidCallback onShowStorageInfo;
   final String evidenceLabel;
   final EvidenceUploadProgress? uploadProgress;
   final EvidenceOfflineSyncProgress? offlineSyncProgress;
@@ -1673,8 +1684,6 @@ class _SummaryFooter extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
     final allOfflineAvailable =
         offlineTotalCount > 0 &&
         offlineAvailableCount >= offlineTotalCount &&
@@ -1738,34 +1747,7 @@ class _SummaryFooter extends StatelessWidget {
           offlineAction,
           const SizedBox(height: AppSpace.s),
         ],
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(child: metrics),
-            const SizedBox(width: AppSpace.s),
-            IconButton(
-              tooltip: 'Ver almacenamiento',
-              onPressed: onShowStorageInfo,
-              style: IconButton.styleFrom(
-                foregroundColor: scheme.onPrimary,
-                backgroundColor: scheme.primary,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(AppRadius.s),
-                ),
-                minimumSize: const Size.square(AppSize.minTouchTarget),
-              ),
-              icon: SvgPicture.asset(
-                'assets/images/icons/phone.svg',
-                width: AppSize.iconM,
-                height: AppSize.iconM,
-                colorFilter: ColorFilter.mode(
-                  scheme.onPrimary,
-                  BlendMode.srcIn,
-                ),
-              ),
-            ),
-          ],
-        ),
+        metrics,
       ],
     );
   }
@@ -3171,10 +3153,6 @@ class _EvidenceSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final visible = summary.items.take(6).toList();
-    final indexById = <String, int>{
-      for (var index = 0; index < visible.length; index++)
-        visible[index].id: index,
-    };
     final title = _categoryLabel(summary);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -3200,55 +3178,111 @@ class _EvidenceSection extends StatelessWidget {
             message: 'Aún no hay ${title.toLowerCase()} en esta requisa.',
           )
         else
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final columns = constraints.maxWidth >= 760 ? 2 : 1;
-              return GridView.builder(
-                padding: const EdgeInsets.only(bottom: AppSpace.s),
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                itemCount: visible.length,
-                findChildIndexCallback: (key) {
-                  if (key is ValueKey<String>) return indexById[key.value];
-                  return null;
-                },
-                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: columns,
-                  crossAxisSpacing: AppSpace.s,
-                  mainAxisSpacing: AppSpace.s,
-                  mainAxisExtent: showSubjectInfo ? 88 : 68,
-                ),
-                itemBuilder: (context, index) => _EvidencePreview(
-                  key: ValueKey(visible[index].id),
-                  evidence: visible[index],
-                  decryptionService: decryptionService,
-                  showThumbnails: showThumbnails,
-                  showEncryptedThumbnail: showEncryptedThumbnails,
-                  onOpen: () => onOpenEvidence(visible[index]),
-                  onInfo: () => onInfoEvidence(visible[index]),
-                  onDelete: canDeleteEvidence(visible[index])
-                      ? () => onDeleteEvidence(visible[index])
-                      : null,
-                  onUpload: canUploadEvidence(visible[index])
-                      ? () => onUploadEvidence(visible[index])
-                      : null,
-                  onRename: canEditEvidence
-                      ? () => onRenameEvidence(visible[index])
-                      : null,
-                  onAnchor:
-                      canEditEvidence &&
-                          showSubjectInfo &&
-                          visible[index].isBackendRecord
-                      ? () => onAnchorEvidence(visible[index])
-                      : null,
-                  showSubjectInfo: showSubjectInfo,
-                  isDeleting: isDeletingEvidence(visible[index]),
-                  isUploading: isUploadingEvidence(visible[index]),
-                ),
-              );
-            },
+          _EvidencePreviewCollection(
+            evidence: visible,
+            showSubjectInfo: showSubjectInfo,
+            padding: const EdgeInsets.only(bottom: AppSpace.s),
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemBuilder: (context, index) => _EvidencePreview(
+              key: ValueKey(visible[index].id),
+              evidence: visible[index],
+              decryptionService: decryptionService,
+              showThumbnails: showThumbnails,
+              showEncryptedThumbnail: showEncryptedThumbnails,
+              onOpen: () => onOpenEvidence(visible[index]),
+              onInfo: () => onInfoEvidence(visible[index]),
+              onDelete: canDeleteEvidence(visible[index])
+                  ? () => onDeleteEvidence(visible[index])
+                  : null,
+              onUpload: canUploadEvidence(visible[index])
+                  ? () => onUploadEvidence(visible[index])
+                  : null,
+              onRename: canEditEvidence
+                  ? () => onRenameEvidence(visible[index])
+                  : null,
+              onAnchor:
+                  canEditEvidence &&
+                      showSubjectInfo &&
+                      visible[index].isBackendRecord
+                  ? () => onAnchorEvidence(visible[index])
+                  : null,
+              showSubjectInfo: showSubjectInfo,
+              isDeleting: isDeletingEvidence(visible[index]),
+              isUploading: isUploadingEvidence(visible[index]),
+            ),
           ),
       ],
+    );
+  }
+}
+
+class _EvidencePreviewCollection extends StatelessWidget {
+  const _EvidencePreviewCollection({
+    required this.evidence,
+    required this.showSubjectInfo,
+    required this.itemBuilder,
+    this.scrollKey,
+    this.padding,
+    this.shrinkWrap = false,
+    this.physics,
+  });
+
+  final List<RequisitionEvidence> evidence;
+  final bool showSubjectInfo;
+  final IndexedWidgetBuilder itemBuilder;
+  final Key? scrollKey;
+  final EdgeInsetsGeometry? padding;
+  final bool shrinkWrap;
+  final ScrollPhysics? physics;
+
+  @override
+  Widget build(BuildContext context) {
+    final indexById = <String, int>{
+      for (var index = 0; index < evidence.length; index++)
+        evidence[index].id: index,
+    };
+    int? findIndex(Key key) =>
+        key is ValueKey<String> ? indexById[key.value] : null;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final textScaler = MediaQuery.textScalerOf(context);
+        final useGrid =
+            constraints.maxWidth >= 760 &&
+            textScaler.scale(14) <= 17.5 &&
+            textScaler.scale(12) <= 15;
+        if (useGrid) {
+          return GridView.builder(
+            key: scrollKey,
+            padding: padding,
+            primary: false,
+            shrinkWrap: shrinkWrap,
+            physics: physics,
+            itemCount: evidence.length,
+            findChildIndexCallback: findIndex,
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 2,
+              crossAxisSpacing: AppSpace.s,
+              mainAxisSpacing: AppSpace.s,
+              mainAxisExtent: showSubjectInfo ? 112 : 92,
+            ),
+            itemBuilder: itemBuilder,
+          );
+        }
+
+        return ListView.separated(
+          key: scrollKey,
+          padding: padding,
+          primary: false,
+          shrinkWrap: shrinkWrap,
+          physics: physics,
+          itemCount: evidence.length,
+          findItemIndexCallback: findIndex,
+          separatorBuilder: (_, _) => const SizedBox(height: AppSpace.s),
+          itemBuilder: itemBuilder,
+        );
+      },
     );
   }
 }
@@ -3303,7 +3337,8 @@ class _EvidencePreview extends StatelessWidget {
       color: theme.cardColor,
       borderRadius: BorderRadius.circular(AppRadius.m),
       shadowColor: Colors.transparent,
-      child: Padding(
+      child: Container(
+        constraints: BoxConstraints(minHeight: showSubjectInfo ? 88 : 68),
         padding: const EdgeInsets.all(AppSpace.s),
         child: Row(
           children: [
@@ -3373,6 +3408,7 @@ class _EvidencePreview extends StatelessWidget {
             const SizedBox(width: AppSpace.s),
             Expanded(
               child: Column(
+                mainAxisSize: MainAxisSize.min,
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -3712,10 +3748,6 @@ class _AllEvidenceSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
-    final indexById = <String, int>{
-      for (var index = 0; index < evidence.length; index++)
-        evidence[index].id: index,
-    };
 
     return FractionallySizedBox(
       heightFactor: .88,
@@ -3752,83 +3784,66 @@ class _AllEvidenceSheet extends StatelessWidget {
                             style: Theme.of(context).textTheme.bodyMedium,
                           ),
                         )
-                      : LayoutBuilder(
-                          builder: (context, constraints) {
-                            final columns = constraints.maxWidth >= 760 ? 2 : 1;
-                            return GridView.builder(
-                              key: PageStorageKey(
-                                'requisition-evidence-${storageKey ?? title}',
-                              ),
-                              itemCount: evidence.length,
-                              findChildIndexCallback: (key) {
-                                if (key is ValueKey<String>) {
-                                  return indexById[key.value];
-                                }
-                                return null;
-                              },
-                              gridDelegate:
-                                  SliverGridDelegateWithFixedCrossAxisCount(
-                                    crossAxisCount: columns,
-                                    crossAxisSpacing: AppSpace.s,
-                                    mainAxisSpacing: AppSpace.s,
-                                    mainAxisExtent: showSubjectInfo ? 88 : 68,
-                                  ),
-                              itemBuilder: (context, index) => _EvidencePreview(
-                                key: ValueKey(evidence[index].id),
-                                evidence: evidence[index],
-                                decryptionService: decryptionService,
-                                showThumbnails: showThumbnails,
-                                showEncryptedThumbnail: showEncryptedThumbnails,
-                                onDelete: canDeleteEvidence(evidence[index])
-                                    ? () {
-                                        _closeAndRun(
-                                          context,
-                                          () => onDeleteEvidence(
-                                            evidence[index],
-                                          ),
-                                        );
-                                      }
-                                    : null,
-                                onUpload: canUploadEvidence(evidence[index])
-                                    ? () {
-                                        _closeAndRun(
-                                          context,
-                                          () => onUploadEvidence(
-                                            evidence[index],
-                                          ),
-                                        );
-                                      }
-                                    : null,
-                                onRename: canEditEvidence
-                                    ? () => _closeAndRun(
-                                        context,
-                                        () => onRenameEvidence(evidence[index]),
-                                      )
-                                    : null,
-                                onAnchor:
-                                    canEditEvidence &&
-                                        showSubjectInfo &&
-                                        evidence[index].isBackendRecord
-                                    ? () => _closeAndRun(
-                                        context,
-                                        () => onAnchorEvidence(
-                                          evidence[index],
-                                        ),
-                                      )
-                                    : null,
-                                showSubjectInfo: showSubjectInfo,
-                                isDeleting: isDeletingEvidence(evidence[index]),
-                                isUploading: isUploadingEvidence(
-                                  evidence[index],
-                                ),
-                                onOpen: () => _closeAndRun(
-                                  context,
-                                  () => onOpenEvidence(evidence[index]),
-                                ),
-                                onInfo: () => onInfoEvidence(evidence[index]),
-                              ),
-                            );
-                          },
+                      : _EvidencePreviewCollection(
+                          evidence: evidence,
+                          showSubjectInfo: showSubjectInfo,
+                          scrollKey: PageStorageKey(
+                            'requisition-evidence-${storageKey ?? title}',
+                          ),
+                          itemBuilder: (context, index) => _EvidencePreview(
+                            key: ValueKey(evidence[index].id),
+                            evidence: evidence[index],
+                            decryptionService: decryptionService,
+                            showThumbnails: showThumbnails,
+                            showEncryptedThumbnail: showEncryptedThumbnails,
+                            onDelete: canDeleteEvidence(evidence[index])
+                                ? () {
+                                    _closeAndRun(
+                                      context,
+                                      () => onDeleteEvidence(
+                                        evidence[index],
+                                      ),
+                                    );
+                                  }
+                                : null,
+                            onUpload: canUploadEvidence(evidence[index])
+                                ? () {
+                                    _closeAndRun(
+                                      context,
+                                      () => onUploadEvidence(
+                                        evidence[index],
+                                      ),
+                                    );
+                                  }
+                                : null,
+                            onRename: canEditEvidence
+                                ? () => _closeAndRun(
+                                    context,
+                                    () => onRenameEvidence(evidence[index]),
+                                  )
+                                : null,
+                            onAnchor:
+                                canEditEvidence &&
+                                    showSubjectInfo &&
+                                    evidence[index].isBackendRecord
+                                ? () => _closeAndRun(
+                                    context,
+                                    () => onAnchorEvidence(
+                                      evidence[index],
+                                    ),
+                                  )
+                                : null,
+                            showSubjectInfo: showSubjectInfo,
+                            isDeleting: isDeletingEvidence(evidence[index]),
+                            isUploading: isUploadingEvidence(
+                              evidence[index],
+                            ),
+                            onOpen: () => _closeAndRun(
+                              context,
+                              () => onOpenEvidence(evidence[index]),
+                            ),
+                            onInfo: () => onInfoEvidence(evidence[index]),
+                          ),
                         ),
                 ),
                 if (onUploadPending != null) ...[

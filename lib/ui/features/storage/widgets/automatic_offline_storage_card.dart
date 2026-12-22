@@ -128,19 +128,8 @@ class _AutomaticOfflineStorageCardState
             child: Padding(
               padding: const EdgeInsets.all(AppSpace.s),
               child: Text(
-                'Esta barra mide únicamente las copias descargadas del servidor y guardadas sin conexión en todas las requisas de tu cuenta. '
-                'Incluye las descargas automáticas y las de «Sincronizar evidencias».\n\n'
-                'El total de App Inspector suma esas descargas, las copias cifradas de origen local, las miniaturas y los temporales contabilizados. '
-                'Las capturas, grabaciones e importaciones generan copias cifradas locales. '
-                'Las copias de origen local siguen ocupando espacio después de subirse al servidor mientras se conserven en el dispositivo.\n\n'
-                'Al abrir una evidencia que solo está en el servidor, la app puede guardar una copia automáticamente. '
-                'El límite para ese guardado es el 20 % de la capacidad total del teléfono, con un mínimo de 2 GB y un máximo de 20 GB.\n\n'
-                'Ejemplos de capacidad y límite:\n'
-                '8 GB → 2 GB (mínimo)\n'
-                '64 GB → 12.8 GB (20 %)\n'
-                '128 GB → 20 GB (máximo)\n\n'
-                'Si se alcanza el límite, podrás abrir evidencias temporalmente con conexión y espacio disponible. '
-                'La acción «Sincronizar evidencias» puede superar este límite si hay espacio suficiente.',
+                'Límite automático: 20 % de la capacidad total (2–20 GB). '
+                'La descarga manual puede superarlo.',
                 style: theme.textTheme.bodySmall,
               ),
             ),

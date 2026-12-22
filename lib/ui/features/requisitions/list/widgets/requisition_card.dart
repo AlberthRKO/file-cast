@@ -96,7 +96,7 @@ class RequisitionCard extends StatelessWidget {
               ),
               const SizedBox(height: AppSpace.m),
               Text(
-                displayIdentifierLabel,
+                requisition.caseName,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.bodySmall?.copyWith(
@@ -107,7 +107,7 @@ class RequisitionCard extends StatelessWidget {
               ),
               const SizedBox(height: AppSpace.xs),
               Text(
-                requisition.caseName,
+                displayIdentifierLabel,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.bodyLarge?.copyWith(

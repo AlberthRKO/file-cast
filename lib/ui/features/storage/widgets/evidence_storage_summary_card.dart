@@ -44,18 +44,18 @@ class EvidenceStorageSummaryCard extends StatelessWidget {
         StorageCapacityMeter(capacity: value.capacity),
         const SizedBox(height: AppSpace.s),
         Wrap(
-          spacing: AppSpace.m,
+          spacing: AppSpace.s,
           runSpacing: AppSpace.s,
           children: [
             StorageSummaryMetric(
               asset: 'files.svg',
-              label: 'App Inspector (evidencias):',
+              label: 'App Inspector:',
               value: formatStorageBytes(appBytes),
             ),
             if (isRequisitionScoped)
               StorageSummaryMetric(
                 asset: 'contrato.svg',
-                label: 'Copias de esta requisa:',
+                label: 'Esta requisa:',
                 value: formatStorageBytes(value.requisitionLocalBytes),
               ),
             if (value.pendingBytes > 0)
