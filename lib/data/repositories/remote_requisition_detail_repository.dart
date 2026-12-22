@@ -953,94 +953,108 @@ class RemoteRequisitionDetailRepository implements RequisitionDetailRepository {
   }) async {
     final timestamp = DateTime.now();
     final imported = <RequisitionEvidence>[];
-    for (final draft in evidence) {
-      final evidenceId = _uuid();
-      final normalized = await _encryptDraftIfNeeded(
-        evidenceId: evidenceId,
-        draft: draft,
-      );
-      final capturedAt = normalized.capturedAt ?? timestamp;
-      if (normalized.encrypted &&
-          normalized.localPath != null &&
-          normalized.sha256 != null &&
-          normalized.plaintextSha256 != null &&
-          normalized.encryptionAlgorithm != null &&
-          normalized.encryptionVersion != null &&
-          normalized.aadHash != null &&
-          normalized.wrappedKey != null &&
-          normalized.keyVersion != null &&
-          normalized.mimeType != null) {
-        await _database?.saveEvidence(
-          LocalEvidenceRecord(
+    var persistedCount = 0;
+    final database = _database;
+    try {
+      for (final draft in evidence) {
+        final evidenceId = _uuid();
+        final normalized = await _encryptDraftIfNeeded(
+          evidenceId: evidenceId,
+          draft: draft,
+        );
+        final capturedAt = normalized.capturedAt ?? timestamp;
+        if (database != null &&
+            normalized.encrypted &&
+            normalized.localPath != null &&
+            normalized.sha256 != null &&
+            normalized.plaintextSha256 != null &&
+            normalized.encryptionAlgorithm != null &&
+            normalized.encryptionVersion != null &&
+            normalized.aadHash != null &&
+            normalized.wrappedKey != null &&
+            normalized.keyVersion != null &&
+            normalized.mimeType != null) {
+          await database.saveEvidence(
+            LocalEvidenceRecord(
+              id: evidenceId,
+              requisitionId: requisitionId,
+              sessionId: normalized.sessionId ?? '',
+              originalName: normalized.name,
+              mimeType: normalized.mimeType!,
+              type: _backendKind(normalized.type),
+              acquisitionMethod:
+                  normalized.acquisitionMethod ?? 'IMPORTED_FILE',
+              encryptedPath: normalized.localPath!,
+              plaintextByteLength:
+                  normalized.plaintextByteLength ?? normalized.byteLength,
+              ciphertextByteLength: normalized.byteLength,
+              plaintextSha256: normalized.plaintextSha256!,
+              ciphertextSha256: normalized.sha256!,
+              encryptionAlgorithm: normalized.encryptionAlgorithm!,
+              encryptionVersion: normalized.encryptionVersion!,
+              aadHash: normalized.aadHash!,
+              wrappedKey: normalized.wrappedKey!,
+              keyVersion: normalized.keyVersion!,
+              state: 'PENDIENTE',
+              clientOperationId: _uuid(),
+              createdAt: capturedAt,
+              sourcePath: normalized.sourcePath,
+              sourceCreatedAt: normalized.sourceCreatedAt,
+              metadata: normalized.metadata,
+              subjectPersonIds: normalized.subjectPersonIds,
+            ),
+          );
+          persistedCount++;
+          // Cada archivo ya confirmado en SQLite puede sobrevivir al cierre del
+          // proceso, incluso si el resto del lote todavía se está cifrando.
+          await _syncService?.scheduleBackgroundSync(
+            ensureFollowUp: persistedCount == 1,
+          );
+        }
+        imported.add(
+          RequisitionEvidence(
             id: evidenceId,
             requisitionId: requisitionId,
-            sessionId: normalized.sessionId ?? '',
-            originalName: normalized.name,
-            mimeType: normalized.mimeType!,
-            type: _backendKind(normalized.type),
-            acquisitionMethod: normalized.acquisitionMethod ?? 'IMPORTED_FILE',
-            encryptedPath: normalized.localPath!,
-            plaintextByteLength:
-                normalized.plaintextByteLength ?? normalized.byteLength,
-            ciphertextByteLength: normalized.byteLength,
-            plaintextSha256: normalized.plaintextSha256!,
-            ciphertextSha256: normalized.sha256!,
-            encryptionAlgorithm: normalized.encryptionAlgorithm!,
-            encryptionVersion: normalized.encryptionVersion!,
-            aadHash: normalized.aadHash!,
-            wrappedKey: normalized.wrappedKey!,
-            keyVersion: normalized.keyVersion!,
-            state: 'PENDIENTE',
-            clientOperationId: _uuid(),
+            name: normalized.name,
+            type: normalized.type,
             createdAt: capturedAt,
+            sizeLabel: normalized.sizeLabel,
+            byteLength: normalized.byteLength,
+            localPath: normalized.localPath,
+            sha256: normalized.sha256,
             sourcePath: normalized.sourcePath,
+            acquisitionMethod: normalized.acquisitionMethod,
             sourceCreatedAt: normalized.sourceCreatedAt,
             metadata: normalized.metadata,
-            subjectPersonIds: normalized.subjectPersonIds,
+            sessionId: normalized.sessionId,
+            mimeType: normalized.mimeType,
+            encrypted: normalized.encrypted,
+            encryptionAlgorithm: normalized.encryptionAlgorithm,
+            encryptionVersion: normalized.encryptionVersion,
+            plaintextByteLength: normalized.plaintextByteLength,
+            plaintextSha256: normalized.plaintextSha256,
+            aadHash: normalized.aadHash,
+            wrappedKey: normalized.wrappedKey,
+            keyVersion: normalized.keyVersion,
+            uploadStatus: 'PENDING_UPLOAD',
+            linkedSubjects: _localLinkedSubjects(
+              requisitionId,
+              normalized.subjectPersonIds,
+            ),
           ),
         );
       }
-      imported.add(
-        RequisitionEvidence(
-          id: evidenceId,
-          requisitionId: requisitionId,
-          name: normalized.name,
-          type: normalized.type,
-          createdAt: capturedAt,
-          sizeLabel: normalized.sizeLabel,
-          byteLength: normalized.byteLength,
-          localPath: normalized.localPath,
-          sha256: normalized.sha256,
-          sourcePath: normalized.sourcePath,
-          acquisitionMethod: normalized.acquisitionMethod,
-          sourceCreatedAt: normalized.sourceCreatedAt,
-          metadata: normalized.metadata,
-          sessionId: normalized.sessionId,
-          mimeType: normalized.mimeType,
-          encrypted: normalized.encrypted,
-          encryptionAlgorithm: normalized.encryptionAlgorithm,
-          encryptionVersion: normalized.encryptionVersion,
-          plaintextByteLength: normalized.plaintextByteLength,
-          plaintextSha256: normalized.plaintextSha256,
-          aadHash: normalized.aadHash,
-          wrappedKey: normalized.wrappedKey,
-          keyVersion: normalized.keyVersion,
-          uploadStatus: 'PENDING_UPLOAD',
-          linkedSubjects: _localLinkedSubjects(
-            requisitionId,
-            normalized.subjectPersonIds,
-          ),
-        ),
-      );
+    } finally {
+      if (persistedCount > 1) {
+        // Cubre el cierre del lote incluso si otro archivo no pudo cifrarse.
+        await _syncService?.scheduleBackgroundSync(ensureFollowUp: true);
+      }
     }
     _imported.update(
       requisitionId,
       (items) => [...items, ...imported],
       ifAbsent: () => imported,
     );
-    if (_worksOffline) {
-      await _syncService?.scheduleBackgroundSync();
-    }
     final cachedRemote = _cachedRemoteDetails[requisitionId];
     if (cachedRemote == null) return getDetail(requisitionId);
     return _mergeRemoteDetail(cachedRemote, requisitionId);

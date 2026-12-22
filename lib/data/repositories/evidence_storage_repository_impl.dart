@@ -39,6 +39,7 @@ class EvidenceStorageRepositoryImpl implements EvidenceStorageRepository {
     var pendingBytes = 0;
     var offlineBytes = 0;
     var automaticOfflineBytes = 0;
+    var requisitionLocalBytes = 0;
     var requisitionOfflineBytes = 0;
     var offlineCount = 0;
     var requisitionOfflineCount = 0;
@@ -47,6 +48,9 @@ class EvidenceStorageRepositoryImpl implements EvidenceStorageRepository {
       final file = File(record.encryptedPath);
       if (!await file.exists()) continue;
       final bytes = await file.length();
+      if (record.requisitionId == requisitionId) {
+        requisitionLocalBytes += bytes;
+      }
       if (record.state == 'SINCRONIZADA') {
         offlineBytes += bytes;
         if (record.copyOrigin == 'REMOTE_DOWNLOAD') {
@@ -65,18 +69,14 @@ class EvidenceStorageRepositoryImpl implements EvidenceStorageRepository {
       capacity: capacity,
       pendingBytes: pendingBytes,
       offlineBytes: offlineBytes,
+      requisitionLocalBytes: requisitionLocalBytes,
       requisitionOfflineBytes: requisitionOfflineBytes,
       thumbnailBytes: await _database.thumbnailBytes(),
       temporaryBytes: await _temporaryEvidenceBytes(),
       automaticOfflineBytes: automaticOfflineBytes,
       automaticOfflineQuotaBytes: capacity == null
           ? 0
-          : (capacity.totalBytes ~/ 5)
-                .clamp(
-                  2 * 1024 * 1024 * 1024,
-                  20 * 1024 * 1024 * 1024,
-                )
-                .toInt(),
+          : DeviceStorageService.automaticOfflineQuotaFor(capacity.totalBytes),
       reservedBytes: await _database.activeStorageReservationBytes(),
       offlineCount: offlineCount,
       requisitionOfflineCount: requisitionOfflineCount,
@@ -333,13 +333,15 @@ class EvidenceStorageRepositoryImpl implements EvidenceStorageRepository {
     required String caseName,
   }) {
     final person = subjectName?.trim();
-    if (person != null && person.isNotEmpty) return 'Persona · $person';
+    if (person != null && person.isNotEmpty) {
+      return 'Persona · ${person.toUpperCase()}';
+    }
     final caseNumber = cud?.trim();
     if (caseNumber != null && caseNumber.isNotEmpty) {
-      return 'Caso · CUD $caseNumber';
+      return 'Caso · CUD ${caseNumber.toUpperCase()}';
     }
     final name = caseName.trim();
-    return name.isEmpty ? 'Requisa por caso' : 'Caso · $name';
+    return name.isEmpty ? 'Requisa por caso' : 'Caso · ${name.toUpperCase()}';
   }
 
   @override

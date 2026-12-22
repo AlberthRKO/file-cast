@@ -18,6 +18,7 @@ abstract class EvidenceStorageSummary with _$EvidenceStorageSummary {
     EvidenceStorageCapacity? capacity,
     @Default(0) int pendingBytes,
     @Default(0) int offlineBytes,
+    @Default(0) int requisitionLocalBytes,
     @Default(0) int requisitionOfflineBytes,
     @Default(0) int thumbnailBytes,
     @Default(0) int temporaryBytes,

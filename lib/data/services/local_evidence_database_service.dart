@@ -1203,6 +1203,7 @@ class LocalEvidenceDatabaseService {
   Future<List<LocalEvidenceRecord>> pending({
     int limit = 10,
     bool automaticOnly = false,
+    bool includeUploading = false,
   }) async {
     final accountId = await _requiredAccountId();
     final db = await database;
@@ -1211,7 +1212,7 @@ class LocalEvidenceDatabaseService {
       SELECT e.*
       FROM evidencias_locales e
       INNER JOIN outbox_evidencias o ON o.evidencia_id = e.id
-      WHERE o.estado IN ('PENDIENTE', 'ERROR')
+      WHERE o.estado IN ('PENDIENTE', 'ERROR'${includeUploading ? ", 'SUBIENDO'" : ''})
         AND e.account_id = ?
         AND e.sesion_id <> ''
         ${automaticOnly ? 'AND o.reintento_automatico = 1' : ''}
@@ -1221,6 +1222,26 @@ class LocalEvidenceDatabaseService {
       [accountId, limit],
     );
     return _recordsFromRows(rows);
+  }
+
+  /// Una reclamación en curso también necesita respaldo: si su engine muere,
+  /// el próximo worker debe permanecer programado hasta poder recuperarla.
+  Future<bool> hasAutomaticUploadWork() async {
+    final accountId = await _requiredAccountId();
+    final db = await database;
+    final rows = await db.rawQuery(
+      '''
+      SELECT 1
+      FROM outbox_evidencias o
+      INNER JOIN evidencias_locales e ON e.id = o.evidencia_id
+      WHERE e.account_id = ? AND e.sesion_id <> ''
+        AND o.estado IN ('PENDIENTE', 'ERROR', 'SUBIENDO')
+        AND o.reintento_automatico = 1
+      LIMIT 1
+      ''',
+      [accountId],
+    );
+    return rows.isNotEmpty;
   }
 
   /// Reserva un lote pequeño de evidencias para un ciclo de subida.
@@ -1254,23 +1275,47 @@ class LocalEvidenceDatabaseService {
         // worker fue detenido antes de publicar el resultado final.
         await txn.rawUpdate(
           '''
-          UPDATE outbox_evidencias
-          SET estado = 'ERROR',
-              intentos = CASE WHEN intentos = 0 THEN 1 ELSE intentos END,
-              ultimo_error = 'La sincronización anterior no finalizó.',
-              actualizado_at = ?
-          WHERE estado = 'SUBIENDO' AND actualizado_at <= ?
+          UPDATE evidencias_locales
+          SET estado = CASE WHEN (
+              SELECT reintento_automatico FROM outbox_evidencias
+              WHERE evidencia_id = evidencias_locales.id
+            ) = 0 THEN 'PENDIENTE' ELSE 'ERROR' END,
+            actualizado_at = ?
+          WHERE account_id = ? AND id IN (
+            SELECT evidencia_id FROM outbox_evidencias
+            WHERE estado = 'SUBIENDO' AND actualizado_at <= ?
+          )
           ''',
-          [nowIso, staleBefore],
+          [nowIso, accountId, staleBefore],
         );
         await txn.rawUpdate(
           '''
-          UPDATE evidencias_locales
-          SET estado = 'ERROR', actualizado_at = ?
+          UPDATE outbox_evidencias
+          SET estado = CASE WHEN reintento_automatico = 0 THEN 'PENDIENTE' ELSE 'ERROR' END,
+              intentos = CASE WHEN intentos = 0 THEN 1 ELSE intentos END,
+              ultimo_error = CASE WHEN reintento_automatico = 0 THEN NULL
+                ELSE 'La sincronización anterior no finalizó.' END,
+              actualizado_at = ?
           WHERE estado = 'SUBIENDO' AND actualizado_at <= ?
+            AND evidencia_id IN (
+              SELECT id FROM evidencias_locales WHERE account_id = ?
+            )
           ''',
-          [nowIso, staleBefore],
+          [nowIso, staleBefore, accountId],
         );
+
+        // La UI y WorkManager comparten el mismo turno de subida. Un worker
+        // que llega durante una carga conserva su reintento sin reclamar otra.
+        final active = await txn.rawQuery(
+          '''
+          SELECT 1 FROM outbox_evidencias o
+          INNER JOIN evidencias_locales e ON e.id = o.evidencia_id
+          WHERE e.account_id = ? AND o.estado = 'SUBIENDO'
+          LIMIT 1
+          ''',
+          [accountId],
+        );
+        if (active.isNotEmpty) return const <LocalEvidenceRecord>[];
 
         final where = <String>[
           "o.estado IN ('PENDIENTE', 'ERROR')",
@@ -1291,7 +1336,7 @@ class LocalEvidenceDatabaseService {
         ];
         final rows = await txn.rawQuery(
           '''
-          SELECT e.*
+          SELECT e.*, o.intentos AS upload_attempt
           FROM evidencias_locales e
           INNER JOIN outbox_evidencias o ON o.evidencia_id = e.id
           WHERE ${where.join(' AND ')}
@@ -1325,9 +1370,59 @@ class LocalEvidenceDatabaseService {
           );
         }
         return rows
-            .map((row) => _recordFromRow(row, documentsPath))
+            .map(
+              (row) => _recordFromRow({
+                ...row,
+                'upload_attempt': (row['upload_attempt'] as int) + 1,
+              }, documentsPath),
+            )
             .toList(growable: false);
       });
+    });
+  }
+
+  /// Mantiene vigente la reclamación durante el trabajo de red. El contador
+  /// distingue la reserva actual de otra recuperada después de una caducidad.
+  Future<bool> renewUploadClaim(LocalEvidenceRecord claim) async {
+    final accountId = await _requiredAccountId();
+    final db = await database;
+    final updated = await db.rawUpdate(
+      '''
+      UPDATE outbox_evidencias SET actualizado_at = ?
+      WHERE evidencia_id = ? AND estado = 'SUBIENDO' AND intentos = ?
+        AND evidencia_id IN (SELECT id FROM evidencias_locales WHERE account_id = ?)
+      ''',
+      [
+        DateTime.now().toUtc().toIso8601String(),
+        claim.id,
+        claim.uploadAttempt,
+        accountId,
+      ],
+    );
+    return updated == 1;
+  }
+
+  Future<void> releaseUploadClaim(LocalEvidenceRecord claim) async {
+    final accountId = await _requiredAccountId();
+    final db = await database;
+    final now = DateTime.now().toUtc().toIso8601String();
+    await db.transaction((txn) async {
+      final changed = await txn.rawUpdate(
+        '''
+        UPDATE outbox_evidencias
+        SET estado = 'PENDIENTE', ultimo_error = NULL, actualizado_at = ?
+        WHERE evidencia_id = ? AND estado = 'SUBIENDO' AND intentos = ?
+          AND evidencia_id IN (SELECT id FROM evidencias_locales WHERE account_id = ?)
+        ''',
+        [now, claim.id, claim.uploadAttempt, accountId],
+      );
+      if (changed == 0) return;
+      await txn.update(
+        'evidencias_locales',
+        {'estado': 'PENDIENTE', 'actualizado_at': now},
+        where: 'account_id = ? AND id = ?',
+        whereArgs: [accountId, claim.id],
+      );
     });
   }
 
@@ -1669,8 +1764,9 @@ class LocalEvidenceDatabaseService {
         await txn.rawUpdate(
           '''
           UPDATE outbox_evidencias
-          SET estado = 'PENDIENTE', ultimo_error = NULL,
-              reintento_automatico = 0, actualizado_at = ?
+          SET estado = CASE WHEN estado = 'SUBIENDO' THEN estado ELSE 'PENDIENTE' END,
+              ultimo_error = NULL, reintento_automatico = 0,
+              actualizado_at = CASE WHEN estado = 'SUBIENDO' THEN actualizado_at ELSE ? END
           WHERE estado <> 'SINCRONIZADA' AND evidencia_id IN (
               SELECT id FROM evidencias_locales
               WHERE account_id = ? AND requisa_id = ?
@@ -1682,7 +1778,7 @@ class LocalEvidenceDatabaseService {
           '''
           UPDATE evidencias_locales
           SET estado = 'PENDIENTE', actualizado_at = ?
-          WHERE estado <> 'SINCRONIZADA'
+          WHERE estado NOT IN ('SINCRONIZADA', 'SUBIENDO')
             AND account_id = ? AND requisa_id = ?
           ''',
           [now, accountId, normalizedId],
@@ -1705,8 +1801,9 @@ class LocalEvidenceDatabaseService {
         await txn.rawUpdate(
           '''
           UPDATE outbox_evidencias
-          SET estado = 'PENDIENTE', ultimo_error = NULL,
-              reintento_automatico = 1, actualizado_at = ?
+          SET estado = CASE WHEN estado = 'SUBIENDO' THEN estado ELSE 'PENDIENTE' END,
+              ultimo_error = NULL, reintento_automatico = 1,
+              actualizado_at = CASE WHEN estado = 'SUBIENDO' THEN actualizado_at ELSE ? END
           WHERE estado <> 'SINCRONIZADA' AND evidencia_id IN (
               SELECT id FROM evidencias_locales
               WHERE account_id = ? AND requisa_id = ?
@@ -1718,7 +1815,7 @@ class LocalEvidenceDatabaseService {
           '''
           UPDATE evidencias_locales
           SET estado = 'PENDIENTE', actualizado_at = ?
-          WHERE estado <> 'SINCRONIZADA'
+          WHERE estado NOT IN ('SINCRONIZADA', 'SUBIENDO')
             AND account_id = ? AND requisa_id = ?
           ''',
           [now, accountId, normalizedId],
@@ -1746,8 +1843,9 @@ class LocalEvidenceDatabaseService {
         await txn.rawUpdate(
           '''
           UPDATE outbox_evidencias
-          SET estado = 'PENDIENTE', ultimo_error = NULL,
-              reintento_automatico = 1, actualizado_at = ?
+          SET estado = CASE WHEN estado = 'SUBIENDO' THEN estado ELSE 'PENDIENTE' END,
+              ultimo_error = NULL, reintento_automatico = 1,
+              actualizado_at = CASE WHEN estado = 'SUBIENDO' THEN actualizado_at ELSE ? END
           WHERE estado <> 'SINCRONIZADA' AND evidencia_id = ?
             AND evidencia_id IN (
               SELECT id FROM evidencias_locales
@@ -1765,7 +1863,7 @@ class LocalEvidenceDatabaseService {
           '''
           UPDATE evidencias_locales
           SET estado = 'PENDIENTE', actualizado_at = ?
-          WHERE estado <> 'SINCRONIZADA'
+          WHERE estado NOT IN ('SINCRONIZADA', 'SUBIENDO')
             AND account_id = ? AND id = ? AND requisa_id = ?
           ''',
           [now, accountId, normalizedEvidenceId, normalizedRequisitionId],
@@ -1774,35 +1872,37 @@ class LocalEvidenceDatabaseService {
     });
   }
 
-  Future<void> markUploaded(String evidenceId, String msFileId) async {
+  Future<bool> markUploaded(LocalEvidenceRecord claim, String msFileId) async {
     final accountId = await _requiredAccountId();
     final db = await database;
-    await db.transaction((txn) async {
+    final now = DateTime.now().toUtc().toIso8601String();
+    return db.transaction((txn) async {
+      final changed = await txn.rawUpdate(
+        '''
+        UPDATE outbox_evidencias
+        SET estado = 'SINCRONIZADA', ultimo_error = NULL, actualizado_at = ?
+        WHERE evidencia_id = ? AND estado = 'SUBIENDO' AND intentos = ?
+          AND evidencia_id IN (SELECT id FROM evidencias_locales WHERE account_id = ?)
+        ''',
+        [now, claim.id, claim.uploadAttempt, accountId],
+      );
+      if (changed == 0) return false;
       await txn.update(
         'evidencias_locales',
         {
           'estado': 'SINCRONIZADA',
           'ms_archivo_id': msFileId,
-          'actualizado_at': DateTime.now().toUtc().toIso8601String(),
+          'actualizado_at': now,
         },
         where: 'account_id = ? AND id = ?',
-        whereArgs: [accountId, evidenceId],
+        whereArgs: [accountId, claim.id],
       );
-      await txn.update(
-        'outbox_evidencias',
-        {
-          'estado': 'SINCRONIZADA',
-          'ultimo_error': null,
-          'actualizado_at': DateTime.now().toUtc().toIso8601String(),
-        },
-        where: 'evidencia_id = ?',
-        whereArgs: [evidenceId],
-      );
+      return true;
     });
   }
 
   Future<void> markError(
-    String evidenceId,
+    LocalEvidenceRecord claim,
     String message, {
     bool retryable = true,
   }) async {
@@ -1816,21 +1916,31 @@ class LocalEvidenceDatabaseService {
       final changed = await txn.rawUpdate(
         '''
         UPDATE outbox_evidencias
-        SET estado = 'ERROR',
-            ultimo_error = ?, reintento_automatico = ?, actualizado_at = ?
-        WHERE evidencia_id = ? AND estado <> 'SINCRONIZADA'
+        SET estado = CASE WHEN reintento_automatico = 0 THEN 'PENDIENTE' ELSE 'ERROR' END,
+            ultimo_error = ?,
+            reintento_automatico = CASE WHEN reintento_automatico = 0 THEN 0 ELSE ? END,
+            actualizado_at = ?
+        WHERE evidencia_id = ? AND estado = 'SUBIENDO' AND intentos = ?
+          AND evidencia_id IN (SELECT id FROM evidencias_locales WHERE account_id = ?)
         ''',
-        [safeMessage, if (retryable) 1 else 0, now, evidenceId],
+        [
+          safeMessage,
+          if (retryable) 1 else 0,
+          now,
+          claim.id,
+          claim.uploadAttempt,
+          accountId,
+        ],
       );
       if (changed == 0) return;
-      await txn.update(
-        'evidencias_locales',
-        {
-          'estado': 'ERROR',
-          'actualizado_at': now,
-        },
-        where: 'account_id = ? AND id = ?',
-        whereArgs: [accountId, evidenceId],
+      await txn.rawUpdate(
+        '''
+        UPDATE evidencias_locales
+        SET estado = (SELECT estado FROM outbox_evidencias WHERE evidencia_id = ?),
+            actualizado_at = ?
+        WHERE account_id = ? AND id = ?
+        ''',
+        [claim.id, now, accountId, claim.id],
       );
     });
   }
@@ -2123,6 +2233,7 @@ final class LocalEvidenceRecord {
     this.displayName,
     this.localCopyState = 'PRESENT',
     this.copyOrigin = 'LOCAL_ACQUISITION',
+    this.uploadAttempt,
   });
 
   factory LocalEvidenceRecord.fromMap(Map<String, Object?> map) {
@@ -2159,6 +2270,7 @@ final class LocalEvidenceRecord {
       msFileId: map['ms_archivo_id'] as String?,
       localCopyState: map['local_copy_state'] as String? ?? 'PRESENT',
       copyOrigin: map['copy_origin'] as String? ?? 'LOCAL_ACQUISITION',
+      uploadAttempt: (map['upload_attempt'] as num?)?.toInt(),
     );
   }
 
@@ -2190,6 +2302,7 @@ final class LocalEvidenceRecord {
   final String? msFileId;
   final String localCopyState;
   final String copyOrigin;
+  final int? uploadAttempt;
 
   Map<String, Object?> toMap() => {
     'id': id,

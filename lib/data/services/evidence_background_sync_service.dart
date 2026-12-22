@@ -69,7 +69,7 @@ class EvidenceBackgroundSyncService {
     return operation;
   }
 
-  Future<void> scheduleUpload() async {
+  Future<void> scheduleUpload({bool ensureFollowUp = false}) async {
     await initializeDispatcher();
     if (!_supportsBackgroundTasks) return;
     await Workmanager().registerOneOffTask(
@@ -81,10 +81,16 @@ class EvidenceBackgroundSyncService {
         'baseUrl': baseUrl,
         'authBaseUrl': authBaseUrl,
       },
+      // Da prioridad al intento visible sin perder el trabajo persistente.
+      initialDelay: const Duration(seconds: 30),
       constraints: Constraints(networkType: NetworkType.connected),
-      existingWorkPolicy: ExistingWorkPolicy.keep,
+      // Una nueva inserción puede coincidir con el último chequeo del worker.
+      // En ese caso encadenamos un sucesor para que KEEP no pierda la solicitud.
+      existingWorkPolicy: ensureFollowUp
+          ? ExistingWorkPolicy.append
+          : ExistingWorkPolicy.keep,
       backoffPolicy: BackoffPolicy.exponential,
-      backoffPolicyDelay: const Duration(minutes: 10),
+      backoffPolicyDelay: const Duration(minutes: 1),
       foregroundServiceConfig: _foregroundServiceConfig(
         notificationId: LocalNotificationService.stableId('UPLOAD'),
         notificationText: 'Sincronizando evidencias',
@@ -239,6 +245,12 @@ void evidenceBackgroundCallbackDispatcher() {
       keyExchange: keyExchange,
     );
     try {
+      // Es habitual que la subida visible ya haya terminado cuando Android
+      // despierte el respaldo. En ese caso no necesitamos una consulta a Auth.
+      if (operation != 'OFFLINE_SYNC' &&
+          !await database.hasAutomaticUploadWork()) {
+        return true;
+      }
       final user = await auth.validateCurrentUserOnline();
       final authorization = InspectorAuthorizationPolicy(
         permissions: user.permisos ?? const [],
@@ -312,9 +324,9 @@ void evidenceBackgroundCallbackDispatcher() {
       upload.updateAuthorization(
         isAuthenticated: true,
         canUploadEvidence: authorization.canUploadEvidence,
+        startInitialSync: false,
       );
-      await upload.syncPending();
-      return (await database.pending(limit: 1, automaticOnly: true)).isEmpty;
+      return await upload.syncPendingInBackground();
     } on Object {
       return false;
     } finally {

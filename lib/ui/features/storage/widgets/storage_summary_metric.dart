@@ -30,12 +30,18 @@ class StorageSummaryMetric extends StatelessWidget {
           ),
         ),
         const SizedBox(width: AppSpace.s),
-        Text(label, style: theme.textTheme.bodySmall),
-        const SizedBox(width: AppSpace.s),
-        Text(
-          value,
-          style: theme.textTheme.bodySmall?.copyWith(
-            fontWeight: FontWeight.w700,
+        Flexible(
+          child: Text.rich(
+            TextSpan(
+              text: '$label ',
+              children: [
+                TextSpan(
+                  text: value,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+              ],
+            ),
+            style: theme.textTheme.bodySmall,
           ),
         ),
       ],

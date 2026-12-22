@@ -12,10 +12,8 @@ import 'package:file_cast/ui/core/widgets/app_modal_bottom_sheet.dart';
 import 'package:file_cast/ui/core/widgets/evidence_thumbnail.dart';
 import 'package:file_cast/ui/core/widgets/evidence_video_thumbnail.dart';
 import 'package:file_cast/ui/features/storage/view_models/evidence_storage_view_model.dart';
-import 'package:file_cast/ui/features/storage/widgets/automatic_offline_storage_card.dart';
-import 'package:file_cast/ui/features/storage/widgets/storage_capacity_meter.dart';
+import 'package:file_cast/ui/features/storage/widgets/evidence_storage_summary_card.dart';
 import 'package:file_cast/ui/features/storage/widgets/storage_format.dart';
-import 'package:file_cast/ui/features/storage/widgets/storage_summary_metric.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:provider/provider.dart';
@@ -118,9 +116,11 @@ class _StorageSheetContent extends StatelessWidget {
                       child: CustomScrollView(
                         slivers: [
                           SliverToBoxAdapter(
-                            child: _StorageOverview(
+                            child: EvidenceStorageSummaryCard(
                               summary: summary,
                               isRequisitionScoped: requisitionId != null,
+                              isLoading: state.isLoading,
+                              outlined: true,
                             ),
                           ),
                           if (state.errorMessage != null)
@@ -159,12 +159,14 @@ class _StorageSheetContent extends StatelessWidget {
                                 child: CircularProgressIndicator(),
                               ),
                             )
-                          else if (state.copies.isEmpty)
-                            const SliverFillRemaining(
+                          else if (state.copies.isEmpty && summary != null)
+                            SliverFillRemaining(
                               hasScrollBody: false,
                               child: Center(
                                 child: Text(
-                                  'No hay copias locales que gestionar.',
+                                  requisitionId == null
+                                      ? 'No hay copias locales que gestionar.'
+                                      : 'No hay copias locales que gestionar en esta requisa.',
                                   textAlign: TextAlign.center,
                                 ),
                               ),
@@ -396,8 +398,6 @@ class _StorageSheetHeader extends StatelessWidget {
               Text(
                 requisitionReference ??
                     'Libera espacio sin afectar evidencias ya subidas.',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.bodySmall,
               ),
             ],
@@ -408,93 +408,6 @@ class _StorageSheetHeader extends StatelessWidget {
           onPressed: () => Navigator.of(context).pop(),
           icon: const Icon(Icons.close_rounded),
         ),
-      ],
-    );
-  }
-}
-
-class _StorageOverview extends StatelessWidget {
-  const _StorageOverview({
-    required this.summary,
-    required this.isRequisitionScoped,
-  });
-
-  final EvidenceStorageSummary? summary;
-  final bool isRequisitionScoped;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final value = summary;
-    final appBytes = value == null
-        ? 0
-        : value.pendingBytes +
-              value.offlineBytes +
-              value.thumbnailBytes +
-              value.temporaryBytes;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Container(
-          decoration: BoxDecoration(
-            color: theme.cardColor,
-            borderRadius: BorderRadius.circular(AppRadius.m),
-            border: Border.all(
-              color: theme.colorScheme.outline.withValues(alpha: .16),
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: .04),
-                blurRadius: 12,
-                offset: const Offset(0, 5),
-              ),
-            ],
-          ),
-          padding: const EdgeInsets.all(AppSpace.s),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              StorageCapacityMeter(capacity: value?.capacity),
-              if (value != null) ...[
-                const SizedBox(height: AppSpace.s),
-                Wrap(
-                  spacing: AppSpace.m,
-                  runSpacing: AppSpace.m,
-                  children: [
-                    StorageSummaryMetric(
-                      asset: 'files.svg',
-                      label: 'App Inspector:',
-                      value: formatStorageBytes(appBytes),
-                    ),
-                    if (value.requisitionOfflineBytes > 0)
-                      StorageSummaryMetric(
-                        asset: 'contrato.svg',
-                        label: 'Esta requisa:',
-                        value: formatStorageBytes(
-                          value.requisitionOfflineBytes,
-                        ),
-                      ),
-                    if (value.pendingBytes > 0)
-                      StorageSummaryMetric(
-                        asset: 'upload.svg',
-                        label: isRequisitionScoped
-                            ? 'Pendiente total'
-                            : 'Pendiente',
-                        value: formatStorageBytes(value.pendingBytes),
-                      ),
-                  ],
-                ),
-              ],
-            ],
-          ),
-        ),
-        if (value != null && value.automaticOfflineQuotaBytes > 0) ...[
-          const SizedBox(height: AppSpace.s),
-          AutomaticOfflineStorageCard(
-            usedBytes: value.automaticOfflineBytes,
-            limitBytes: value.automaticOfflineQuotaBytes,
-          ),
-        ],
       ],
     );
   }

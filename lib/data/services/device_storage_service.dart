@@ -18,6 +18,10 @@ class DeviceStorageService {
   static const reservationLeaseDuration = Duration(minutes: 15);
   static const reservationRenewalInterval = Duration(minutes: 1);
 
+  static int automaticOfflineQuotaFor(int totalBytes) => (totalBytes ~/ 5)
+      .clamp(2 * 1024 * 1024 * 1024, 20 * 1024 * 1024 * 1024)
+      .toInt();
+
   bool get _supportsCapacity =>
       !kIsWeb &&
       (defaultTargetPlatform == TargetPlatform.android ||

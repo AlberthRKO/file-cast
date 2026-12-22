@@ -464,10 +464,17 @@ class _RequisitionDetailViewState extends State<RequisitionDetailView> {
   String _storageRequisitionReference() {
     final requisition = detail.requisition;
     final person = requisition.subjectName?.trim();
-    if (person != null && person.isNotEmpty) return 'Persona · $person';
+    if (person != null && person.isNotEmpty) {
+      return 'Persona · ${person.toUpperCase()}';
+    }
     final cud = requisition.cud?.trim();
-    if (cud != null && cud.isNotEmpty) return 'Caso · CUD $cud';
-    return 'Caso · ${requisition.caseName}';
+    if (cud != null && cud.isNotEmpty) {
+      return 'Caso · CUD ${cud.toUpperCase()}';
+    }
+    final caseName = requisition.caseName.trim();
+    return caseName.isEmpty
+        ? 'Requisa por caso'
+        : 'Caso · ${caseName.toUpperCase()}';
   }
 
   Future<void> _showStorage(BuildContext context) =>
@@ -483,21 +490,27 @@ class _RequisitionDetailViewState extends State<RequisitionDetailView> {
         ),
       );
 
-  Future<void> _showStorageInfo(BuildContext context) =>
-      showAppModalBottomSheet<void>(
-        context: context,
-        useSafeArea: true,
-        enableDrag: false,
-        maxWidth: AppSize.formMaxWidth,
-        builder: (sheetContext) => EvidenceStorageSummarySheet(
+  Future<void> _showStorageInfo(BuildContext context) {
+    final refresh = viewModel.refreshStorage();
+    return showAppModalBottomSheet<void>(
+      context: context,
+      useSafeArea: true,
+      enableDrag: false,
+      maxWidth: AppSize.formMaxWidth,
+      builder: (sheetContext) => FutureBuilder<void>(
+        future: refresh,
+        builder: (_, snapshot) => EvidenceStorageSummarySheet(
           summary: viewModel.storageSummary,
+          isLoading: snapshot.connectionState != ConnectionState.done,
           onClose: () => Navigator.of(sheetContext).pop(),
           onManage: () {
             Navigator.of(sheetContext).pop();
             unawaited(_openStorageAfterInfo(context));
           },
         ),
-      );
+      ),
+    );
+  }
 
   Future<void> _openStorageAfterInfo(BuildContext context) async {
     await Future<void>.delayed(Duration.zero);

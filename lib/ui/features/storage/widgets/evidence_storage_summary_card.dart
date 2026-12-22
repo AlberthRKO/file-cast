@@ -7,57 +7,97 @@ import 'package:file_cast/ui/features/storage/widgets/storage_summary_metric.dar
 import 'package:flutter/material.dart';
 
 class EvidenceStorageSummaryCard extends StatelessWidget {
-  const EvidenceStorageSummaryCard({required this.summary, super.key});
+  const EvidenceStorageSummaryCard({
+    required this.summary,
+    required this.isRequisitionScoped,
+    this.isLoading = false,
+    this.outlined = false,
+    super.key,
+  });
 
   final EvidenceStorageSummary? summary;
+  final bool isRequisitionScoped;
+  final bool isLoading;
+  final bool outlined;
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     final value = summary;
-    final localBytes = value == null
-        ? 0
-        : value.pendingBytes +
-              value.offlineBytes +
-              value.thumbnailBytes +
-              value.temporaryBytes;
+    if (value == null) {
+      return Text(
+        isLoading
+            ? 'Consultando almacenamiento…'
+            : 'No se pudo consultar el almacenamiento.',
+        style: theme.textTheme.bodySmall,
+      );
+    }
+
+    final appBytes =
+        value.pendingBytes +
+        value.offlineBytes +
+        value.thumbnailBytes +
+        value.temporaryBytes;
+    final usage = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        StorageCapacityMeter(capacity: value.capacity),
+        const SizedBox(height: AppSpace.s),
+        Wrap(
+          spacing: AppSpace.m,
+          runSpacing: AppSpace.s,
+          children: [
+            StorageSummaryMetric(
+              asset: 'files.svg',
+              label: 'App Inspector (evidencias):',
+              value: formatStorageBytes(appBytes),
+            ),
+            if (isRequisitionScoped)
+              StorageSummaryMetric(
+                asset: 'contrato.svg',
+                label: 'Copias de esta requisa:',
+                value: formatStorageBytes(value.requisitionLocalBytes),
+              ),
+            if (value.pendingBytes > 0)
+              StorageSummaryMetric(
+                asset: 'upload.svg',
+                label: 'Pendiente de subir (total):',
+                value: formatStorageBytes(value.pendingBytes),
+              ),
+          ],
+        ),
+      ],
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        StorageCapacityMeter(capacity: value?.capacity),
-        if (value != null) ...[
-          const SizedBox(height: AppSpace.s),
-          Wrap(
-            spacing: AppSpace.m,
-            runSpacing: AppSpace.m,
-            children: [
-              StorageSummaryMetric(
-                asset: 'files.svg',
-                label: 'App Inspector:',
-                value: formatStorageBytes(localBytes),
+        if (outlined)
+          Container(
+            decoration: BoxDecoration(
+              color: theme.cardColor,
+              borderRadius: BorderRadius.circular(AppRadius.m),
+              border: Border.all(
+                color: theme.colorScheme.outline.withValues(alpha: .16),
               ),
-              if (value.requisitionOfflineBytes > 0)
-                StorageSummaryMetric(
-                  asset: 'contrato.svg',
-                  label: 'Esta requisa:',
-                  value: formatStorageBytes(value.requisitionOfflineBytes),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: .04),
+                  blurRadius: 12,
+                  offset: const Offset(0, 5),
                 ),
-              if (value.pendingBytes > 0)
-                StorageSummaryMetric(
-                  asset: 'upload.svg',
-                  label: 'Pendiente total',
-                  value: formatStorageBytes(value.pendingBytes),
-                ),
-            ],
-          ),
-          if (value.automaticOfflineQuotaBytes > 0) ...[
-            const SizedBox(height: AppSpace.s),
-            AutomaticOfflineStorageCard(
-              usedBytes: value.automaticOfflineBytes,
-              limitBytes: value.automaticOfflineQuotaBytes,
+              ],
             ),
-          ],
-        ],
+            padding: const EdgeInsets.all(AppSpace.s),
+            child: usage,
+          )
+        else
+          usage,
+        const SizedBox(height: AppSpace.s),
+        AutomaticOfflineStorageCard(
+          usedBytes: value.automaticOfflineBytes,
+          limitBytes: value.automaticOfflineQuotaBytes,
+        ),
       ],
     );
   }

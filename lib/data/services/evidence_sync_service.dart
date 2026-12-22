@@ -56,7 +56,7 @@ class EvidenceSyncService {
       StreamController<EvidenceUploadProgress>.broadcast();
   final Random _random = Random.secure();
   final Map<String, int> _activeUploadTotals = <String, int>{};
-  final Map<String, String> _activeEvidenceRequisitions = <String, String>{};
+  final Map<String, LocalEvidenceRecord> _activeClaims = {};
   final Set<String> _cancelledRequisitions = <String>{};
   Future<int>? _activeRun;
   bool _runAgainWhenIdle = false;
@@ -69,6 +69,7 @@ class EvidenceSyncService {
   void updateAuthorization({
     required bool isAuthenticated,
     required bool canUploadEvidence,
+    bool startInitialSync = true,
   }) {
     if (!isAuthenticated) {
       final wasAllowed = _canUploadEvidence;
@@ -93,7 +94,7 @@ class EvidenceSyncService {
     }
     _canUploadEvidence = canUploadEvidence;
     if (canUploadEvidence) {
-      unawaited(_scheduleAndTriggerInitialSync());
+      if (startInitialSync) unawaited(_scheduleAndTriggerInitialSync());
       return;
     }
     _runAgainWhenIdle = false;
@@ -103,7 +104,10 @@ class EvidenceSyncService {
 
   Future<void> _pauseAllPendingUploads() async {
     try {
-      final pending = await _database.pending(limit: 100000);
+      final pending = await _database.pending(
+        limit: 100000,
+        includeUploading: true,
+      );
       for (final requisitionId
           in pending.map((item) => item.requisitionId).toSet()) {
         await _database.pausePendingForRequisition(requisitionId);
@@ -130,20 +134,18 @@ class EvidenceSyncService {
   }
 
   Future<void> _scheduleAndTriggerInitialSync() async {
-    await _triggerSync();
     await scheduleBackgroundSync();
+    await _triggerSync();
   }
 
-  /// Registra el trabajo persistente después de crear una evidencia. El
-  /// registro es idempotente y `keep` evita duplicar workers para la outbox.
-  Future<void> scheduleBackgroundSync() async {
+  /// Registra el respaldo persistente antes de cualquier intento visible.
+  Future<void> scheduleBackgroundSync({bool ensureFollowUp = false}) async {
     if (!_authorizationAuthenticated || !_canUploadEvidence) return;
+    final scheduler = _backgroundScheduler;
+    if (scheduler == null) return;
     try {
-      if ((await _database.pending(limit: 1, automaticOnly: true)).isEmpty) {
-        await _notifications?.cancelJobId('UPLOAD');
-        return;
-      }
-      await _backgroundScheduler?.scheduleUpload();
+      if (!await _database.hasAutomaticUploadWork()) return;
+      await scheduler.scheduleUpload(ensureFollowUp: ensureFollowUp);
     } on Object {
       // La outbox y el listener de conectividad siguen siendo el fallback
       // cuando el scheduler no está disponible en el dispositivo.
@@ -176,29 +178,25 @@ class EvidenceSyncService {
     }
   }
 
-  /// El isolate visible toma propiedad de la outbox antes de iniciar. Si ya
-  /// había un worker programado, se cancela para que no existan dos motores
-  /// subiendo archivos distintos y publicando estados contradictorios.
+  /// Conserva el respaldo aunque el proceso termine durante el intento.
+  /// SQLCipher decide qué sincronizador puede reclamar cada lote.
   Future<int> syncPendingInForeground({
     String? requisitionId,
     String? evidenceId,
   }) async {
-    try {
-      await _backgroundScheduler?.cancelUpload();
-    } on Object {
-      // La outbox sigue protegida por claim atómico si la plataforma no puede
-      // cancelar un worker que ya estaba finalizando.
-    }
-    try {
-      await _notifications?.cancelJobId('UPLOAD');
-    } on Object {
-      // Limpiar el aviso no condiciona el intento de subida.
-    }
+    await scheduleBackgroundSync();
     return syncPending(
       includeNonRetryable: false,
       requisitionId: requisitionId,
       evidenceId: evidenceId,
     );
+  }
+
+  /// WorkManager solo finaliza cuando no queda trabajo automático, incluidas
+  /// las reclamaciones que otro engine aún posee o que deben caducar.
+  Future<bool> syncPendingInBackground() async {
+    await syncPending();
+    return !await _database.hasAutomaticUploadWork();
   }
 
   Future<int> syncPending({
@@ -233,7 +231,7 @@ class EvidenceSyncService {
           _cancelledRequisitions.clear();
           queuedRunStarted = _startQueuedRunIfNeeded();
         }
-        if (!queuedRunStarted) unawaited(_scheduleIfPending());
+        if (!queuedRunStarted) unawaited(scheduleBackgroundSync());
       },
       onError: (Object _, StackTrace __) {
         var queuedRunStarted = false;
@@ -242,7 +240,7 @@ class EvidenceSyncService {
           _cancelledRequisitions.clear();
           queuedRunStarted = _startQueuedRunIfNeeded();
         }
-        if (!queuedRunStarted) unawaited(_scheduleIfPending());
+        if (!queuedRunStarted) unawaited(scheduleBackgroundSync());
       },
     );
     return run;
@@ -254,13 +252,11 @@ class EvidenceSyncService {
     _cancelledRequisitions.add(normalizedId);
     _runAgainWhenIdle = false;
     try {
-      await _backgroundScheduler?.cancelUpload();
-      await _notifications?.cancelJobId('UPLOAD');
+      await _database.pausePendingForRequisition(normalizedId);
       await _notifications?.cancelJob(
         operation: EvidenceJobOperation.upload,
         requisitionId: normalizedId,
       );
-      await _database.pausePendingForRequisition(normalizedId);
       _publishChanges([normalizedId]);
     } finally {
       if (_activeRun == null) _cancelledRequisitions.remove(normalizedId);
@@ -272,6 +268,7 @@ class EvidenceSyncService {
     if (normalizedId.isEmpty) return 0;
     _cancelledRequisitions.remove(normalizedId);
     await _database.resumePendingForRequisition(normalizedId);
+    await scheduleBackgroundSync(ensureFollowUp: true);
     _publishChanges([normalizedId]);
     return syncPendingInForeground(requisitionId: normalizedId);
   }
@@ -305,6 +302,7 @@ class EvidenceSyncService {
       requisitionId: normalizedRequisitionId,
       evidenceId: normalizedEvidenceId,
     );
+    await scheduleBackgroundSync(ensureFollowUp: true);
     _publishChanges([normalizedRequisitionId]);
     final synchronized = await syncPendingInForeground(
       requisitionId: normalizedRequisitionId,
@@ -345,13 +343,13 @@ class EvidenceSyncService {
   }
 
   Future<void> _releaseActiveClaims(Object error) async {
-    if (_activeEvidenceRequisitions.isEmpty) return;
+    if (_activeClaims.isEmpty) return;
     final message = _safeMessage(error);
-    final claimed = Map<String, String>.from(_activeEvidenceRequisitions);
-    for (final evidenceId in claimed.keys) {
+    final claimed = _activeClaims.values.toList(growable: false);
+    for (final evidence in claimed) {
       try {
         await _database.markError(
-          evidenceId,
+          evidence,
           message,
           retryable: _isRetryableError(message),
         );
@@ -361,12 +359,13 @@ class EvidenceSyncService {
         // estado terminal de la aplicación.
       }
     }
-    for (final requisitionId in claimed.values.toSet()) {
+    for (final requisitionId
+        in claimed.map((evidence) => evidence.requisitionId).toSet()) {
       if (!_changesController.isClosed) {
         _changesController.add(requisitionId);
       }
     }
-    _activeEvidenceRequisitions.clear();
+    _activeClaims.clear();
   }
 
   Future<void> _emitTerminalFailure(
@@ -417,17 +416,6 @@ class EvidenceSyncService {
     _activeUploadTotals.clear();
   }
 
-  Future<void> _scheduleIfPending() async {
-    try {
-      if ((await _database.pending(limit: 1, automaticOnly: true)).isNotEmpty) {
-        await scheduleBackgroundSync();
-      }
-    } on Object {
-      // La sincronización de primer plano ya terminó; la outbox y el listener
-      // de conectividad siguen siendo la fuente de reintento.
-    }
-  }
-
   bool _startQueuedRunIfNeeded() {
     if (!_runAgainWhenIdle) return false;
     _runAgainWhenIdle = false;
@@ -453,33 +441,38 @@ class EvidenceSyncService {
       );
       if (pending.isEmpty) return synchronized;
       attempted.addAll(pending.map((evidence) => evidence.id));
-      final cancelledRequisitions = pending
-          .map((evidence) => evidence.requisitionId)
-          .where(_cancelledRequisitions.contains)
-          .toSet();
-      for (final requisitionId in cancelledRequisitions) {
-        await _database.pausePendingForRequisition(requisitionId);
+      _activeClaims.addAll({
+        for (final evidence in pending) evidence.id: evidence,
+      });
+      _publishChanges(pending.map((evidence) => evidence.requisitionId));
+      Future<void>? renewal;
+      final heartbeat = Timer.periodic(const Duration(minutes: 1), (_) {
+        renewal ??= _renewClaims(pending).whenComplete(() {
+          renewal = null;
+        });
+      });
+      try {
+        synchronized += await _syncPending(pending: pending);
+      } finally {
+        heartbeat.cancel();
+        await renewal;
       }
-      final activePending = pending
-          .where(
-            (evidence) =>
-                !_cancelledRequisitions.contains(evidence.requisitionId),
-          )
-          .toList(growable: false);
-      _publishChanges(cancelledRequisitions);
-      if (activePending.isEmpty) continue;
-      _publishChanges(activePending.map((evidence) => evidence.requisitionId));
-      final processed = await _syncPending(pending: activePending);
-      synchronized += processed;
+    }
+  }
+
+  Future<void> _renewClaims(List<LocalEvidenceRecord> pending) async {
+    for (final evidence in pending) {
+      try {
+        await _database.renewUploadClaim(evidence);
+      } on Object {
+        // Se vuelve a comprobar la propiedad antes de cada envío. Si el
+        // proceso termina, la reserva dejará de renovarse y podrá recuperarse.
+      }
     }
   }
 
   Future<int> _syncPending({required List<LocalEvidenceRecord> pending}) async {
     if (pending.isEmpty) return 0;
-
-    _activeEvidenceRequisitions.addAll({
-      for (final evidence in pending) evidence.id: evidence.requisitionId,
-    });
 
     final totals = <String, int>{};
     for (final evidence in pending) {
@@ -501,10 +494,12 @@ class EvidenceSyncService {
           !_canUploadEvidence ||
           await _database.isRequisitionAccessDenied(evidence.requisitionId)) {
         await _database.pausePendingForRequisition(evidence.requisitionId);
+        await _database.releaseUploadClaim(evidence);
         continue;
       }
       if (_cancelledRequisitions.contains(evidence.requisitionId)) {
         await _database.pausePendingForRequisition(evidence.requisitionId);
+        await _database.releaseUploadClaim(evidence);
         continue;
       }
       _emitProgress(
@@ -534,7 +529,9 @@ class EvidenceSyncService {
         // Una petición HTTP en curso no se puede deshacer con seguridad. Si
         // el servidor ya confirmó el archivo, persistimos esa confirmación y
         // pausamos únicamente los siguientes; así un reintento no lo duplica.
-        await _database.markUploaded(evidence.id, remoteId);
+        if (!await _database.markUploaded(evidence, remoteId)) {
+          throw StateError('La reserva de subida ya no está vigente.');
+        }
         try {
           await _evidenceStorage?.cacheUploadedReceipt(
             requisitionId: evidence.requisitionId,
@@ -564,12 +561,13 @@ class EvidenceSyncService {
       } catch (error) {
         if (_cancelledRequisitions.contains(evidence.requisitionId)) {
           await _database.pausePendingForRequisition(evidence.requisitionId);
+          await _database.releaseUploadClaim(evidence);
           continue;
         }
         if (error is RemoteRequestException &&
             (error.statusCode == 403 || error.statusCode == 404)) {
           await _database.markError(
-            evidence.id,
+            evidence,
             error.message,
             retryable: false,
           );
@@ -584,7 +582,7 @@ class EvidenceSyncService {
         }
         final message = _safeMessage(error);
         await _database.markError(
-          evidence.id,
+          evidence,
           message,
           retryable: _isRetryableError(message),
         );
@@ -635,7 +633,7 @@ class EvidenceSyncService {
       }
     }
     _activeUploadTotals.clear();
-    _activeEvidenceRequisitions.removeWhere(
+    _activeClaims.removeWhere(
       (evidenceId, _) => pending.any((evidence) => evidence.id == evidenceId),
     );
     return synchronized;
@@ -700,6 +698,7 @@ class EvidenceSyncService {
     LocalEvidenceRecord evidence, {
     void Function()? onReadyToUpload,
   }) async {
+    await _ensureUploadClaim(evidence);
     final remoteSessionId = await _resolveRemoteSessionId(evidence);
     final requisitionKey = await _keyExchange.requisitionKey(
       evidence.requisitionId,
@@ -711,6 +710,7 @@ class EvidenceSyncService {
       requisitionKeyId: requisitionKey.keyId,
       requisitionKeyVersion: requisitionKey.keyVersion,
     );
+    await _ensureUploadClaim(evidence);
     onReadyToUpload?.call();
     final intent = await _http.request<dynamic>(
       '/api/v1/requisitions/${evidence.requisitionId}/evidence-intents',
@@ -768,6 +768,7 @@ class EvidenceSyncService {
     if (intentBody == null)
       throw StateError('La API no devolvió una intención.');
 
+    await _ensureUploadClaim(evidence);
     final upload = await _http.multipartRequest<dynamic>(
       '/api/v1/requisitions/${evidence.requisitionId}/evidences/upload',
       headers: {'Idempotency-Key': evidence.clientOperationId},
@@ -806,6 +807,12 @@ class EvidenceSyncService {
     // endpoint `key-envelopes` queda reservado para reparar o agregar una
     // envoltura después; repetirlo aquí hacía 7 peticiones extra por archivo.
     return remoteId;
+  }
+
+  Future<void> _ensureUploadClaim(LocalEvidenceRecord evidence) async {
+    if (!await _database.renewUploadClaim(evidence)) {
+      throw StateError('La reserva de subida ya no está vigente.');
+    }
   }
 
   Future<String> _resolveRemoteSessionId(

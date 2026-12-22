@@ -412,10 +412,7 @@ class EvidenceOfflineSyncService {
   ) async {
     if (!Platform.isAndroid && !Platform.isIOS) return;
     final total = (await _storage.capacity()).totalBytes;
-    final quota = (total ~/ 5).clamp(
-      2 * 1024 * 1024 * 1024,
-      20 * 1024 * 1024 * 1024,
-    );
+    final quota = DeviceStorageService.automaticOfflineQuotaFor(total);
     final records = await _database.allEvidence();
     var used = 0;
     for (final record in records) {

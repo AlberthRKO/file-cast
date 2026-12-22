@@ -9,18 +9,19 @@ class EvidenceStorageSummarySheet extends StatelessWidget {
     required this.summary,
     required this.onClose,
     required this.onManage,
+    this.isLoading = false,
     super.key,
   });
 
   final EvidenceStorageSummary? summary;
   final VoidCallback onClose;
   final VoidCallback onManage;
+  final bool isLoading;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final maxHeight = MediaQuery.sizeOf(context).height * .82;
 
     return Material(
       color: theme.cardColor,
@@ -29,7 +30,7 @@ class EvidenceStorageSummarySheet extends StatelessWidget {
       ),
       clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: maxHeight),
+        constraints: const BoxConstraints(maxHeight: 720),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(
             AppSpace.m,
@@ -71,7 +72,11 @@ class EvidenceStorageSummarySheet extends StatelessWidget {
               const SizedBox(height: AppSpace.s),
               Flexible(
                 child: SingleChildScrollView(
-                  child: EvidenceStorageSummaryCard(summary: summary),
+                  child: EvidenceStorageSummaryCard(
+                    summary: summary,
+                    isRequisitionScoped: true,
+                    isLoading: isLoading,
+                  ),
                 ),
               ),
               const SizedBox(height: AppSpace.s),

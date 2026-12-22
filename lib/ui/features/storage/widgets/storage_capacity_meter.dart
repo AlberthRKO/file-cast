@@ -61,14 +61,15 @@ class StorageCapacityMeter extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                spacing: AppSpace.s,
+                runSpacing: AppSpace.xs,
                 children: [
-                  Expanded(
-                    child: Text(
-                      'Espacio del teléfono',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
+                  Text(
+                    'Espacio del teléfono',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                   Text(
